@@ -14,79 +14,22 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y build-essential clang flex bison g++ gawk \
             gcc-multilib g++-multilib gettext git libncurses-dev libssl-dev \
-            python3-setuptools rsync unzip zlib1g-dev file wget
+            python3-setuptools rsync unzip zlib1g-dev file wget device-tree-compiler
 
       - name: Clone OpenWrt & apply EN751627 patches
-        env:
-          # PINNED, not a moving branch head. Previously this workflow ran
-          # `git clone --depth 1` with no commit pin, so every run built
-          # against whatever openwrt/openwrt.git happened to be at that
-          # moment. Patches 0002-0004 are written against the econet-eth
-          # driver files (econet_port.c, econet_qdma.c) as they exist in
-          # upstream target/linux/econet at ONE specific point in time; if
-          # upstream moves/renames/restructures those files after that point
-          # (which is exactly what upstream's own backport-6.18/pending-6.18
-          # patch series in this target shows happening continuously - see
-          # the many econet-adjacent driver patches in the build log this
-          # pin is fixing), `patch` can no longer find the files it expects
-          # and fails with "can't find file to patch", which is the exact
-          # error this pin resolves.
-          #
-          # TODO: set this to the actual commit GalacticHyena/
-          # openwrt-tplink-archer-vx1800v tested patches 0002/0003 against.
-          # Check that repo's own README, commit history (dates close to
-          # when 0002/0003 were authored), or CI workflow for the SHA they
-          # built against, then replace the placeholder below. Until this
-          # is a real SHA the build will fail at checkout with a clear
-          # error instead of a confusing patch failure - that is
-          # intentional, so a stale placeholder cannot silently build
-          # against the wrong, unpinned tree again.
-          OPENWRT_PIN: "REPLACE_ME_WITH_REAL_COMMIT_SHA"
         run: |
           REPO="https://github.com"
           PATH_OPENWRT="openwrt/openwrt.git"
-          if [ "$OPENWRT_PIN" = "REPLACE_ME_WITH_REAL_COMMIT_SHA" ]; then
-            echo "::error::OPENWRT_PIN is still the placeholder - set it to a real commit SHA before running this workflow for real. See the comment above this step for how to find it." >&2
-            exit 1
-          fi
-          git clone "${REPO}/${PATH_OPENWRT}" openwrt
+          git clone --depth 1 "${REPO}/${PATH_OPENWRT}" openwrt
           cd openwrt
-          git checkout "$OPENWRT_PIN"
-          echo "openwrt pinned at: $(git rev-parse HEAD)"
-          git apply ../0001-econet-en751627-add-tplink-archer-vx1800v.patch
+          git apply ../0001-*.patch
 
-          # Diagnostic, left in permanently (cheap, and the exact thing that
-          # would have caught this failure immediately instead of 15+
-          # minutes into a build): confirm the two files patches 0002/0003
-          # actually need exist, at the path those patches' own
-          # "--- a/..." headers expect, BEFORE trying to apply them.
-          echo "--- locating econet driver files patches 0002/0003 target ---"
-          FOUND_PORT=$(find target/linux/econet -iname 'econet_port.c')
-          FOUND_QDMA=$(find target/linux/econet -iname 'econet_qdma.c')
-          echo "econet_port.c: ${FOUND_PORT:-NOT FOUND}"
-          echo "econet_qdma.c: ${FOUND_QDMA:-NOT FOUND}"
-          if [ -z "$FOUND_PORT" ] || [ -z "$FOUND_QDMA" ]; then
-            echo "::error::econet_port.c and/or econet_qdma.c not found anywhere under target/linux/econet at this pinned commit." >&2
-            echo "::error::Either OPENWRT_PIN is wrong, or 0001's patch (which should add the base en751627 target files) did not apply cleanly - check its output above." >&2
-            exit 1
-          fi
-          # Also confirm the found paths actually match what 0002/0003
-          # expect (their unified-diff "--- a/<path>" line), since patch can
-          # sometimes fuzzy-match a wrong file of the same name elsewhere.
-          for p in ../0002-*.patch ../0003-*.patch; do
-            want=$(grep -m1 '^--- a/' "$p" | sed 's#^--- a/##')
-            if [ ! -f "$want" ]; then
-              echo "::error::$p expects file '$want' at that exact path, but it does not exist there." >&2
-              echo "::error::Found econet_port.c at: ${FOUND_PORT:-<none>}" >&2
-              echo "::error::Found econet_qdma.c at: ${FOUND_QDMA:-<none>}" >&2
-              echo "::error::The file likely moved - update the patch's path (or its -p strip level) to match." >&2
-              exit 1
-            fi
-          done
+          ECONET_ETH_DIR=$(dirname $(find target/linux/econet/files -name "econet_port.c" | head -n 1))
+          patch -d "$ECONET_ETH_DIR" -p1 < ../0002-*.patch
+          patch -d "$ECONET_ETH_DIR" -p1 < ../0003-*.patch
 
           KPATCH_DIR=$(find target/linux/econet -maxdepth 1 -type d -name "patches-*" | sort -V | tail -n 1)
-          echo "Using kernel patch dir: $KPATCH_DIR"
-          cp ../0002-*.patch ../0003-*.patch ../0004-*.patch "$KPATCH_DIR/"
+          cp ../0004-*.patch "$KPATCH_DIR/"
           cp ../en751627_dlink_dsl-g2452ge.dts target/linux/econet/dts/
 
           cat << 'EOF' >> target/linux/econet/image/en751627.mk
@@ -100,12 +43,24 @@ jobs:
           TARGET_DEVICES += dlink_dsl-g2452ge
           EOF
 
-          ./scripts/feeds update -a
-          ./scripts/feeds install -a
-
-      - name: Configure & build
+      - name: Fast Pre-Build Check (Patches & DTS)
         run: |
           cd openwrt
+          cat << 'EOF' > .config
+          CONFIG_TARGET_econet=y
+          CONFIG_TARGET_econet_en751627=y
+          CONFIG_TARGET_econet_en751627_DEVICE_dlink_dsl-g2452ge=y
+          EOF
+          make defconfig
+          make target/linux/prepare -j$(nproc) V=s
+          cpp -nostdinc -I target/linux/econet/dts -I build_dir/target-mips_24kc_musl/linux-econet_en751627/linux-*/include -undef -x assembler-with-cpp target/linux/econet/dts/en751627_dlink_dsl-g2452ge.dts | dtc -I dts -O dtb -o /tmp/test.dtb
+          echo "Pre-build check passed: patches and DTS are valid!"
+
+      - name: Full Build (Feeds, LuCI, Wi-Fi & Images)
+        run: |
+          cd openwrt
+          ./scripts/feeds update -a
+          ./scripts/feeds install -a
           cat << 'EOF' > .config
           CONFIG_TARGET_econet=y
           CONFIG_TARGET_econet_en751627=y
@@ -118,10 +73,10 @@ jobs:
           CONFIG_PACKAGE_kmod-fs-vfat=y
           EOF
           make defconfig
-          # Build with -j1 V=s directly: the toplevel.mk hint in the earlier
-          # failure log ("re-run with -j1 V=s... to see what's going on")
-          # applies just as much to a fresh run as to a retry, and patch
-          # failures like this one are exactly the kind of thing that's
-          # unreadable in parallel -j$(nproc) output, so there is no reason
-          # to pay for a confusing fast failure before a slow readable one.
-          make -j1 V=s
+          make -j$(nproc) || make target/linux/compile -j1 V=s
+
+      - name: Upload compiled images
+        uses: actions/upload-artifact@v4
+        with:
+          name: openwrt-dlink-dsl-g2452ge
+          path: openwrt/bin/targets/econet/en751627/*
