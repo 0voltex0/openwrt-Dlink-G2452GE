@@ -18,8 +18,9 @@ jobs:
       - name: Verify patches and DTS
         run: |
           REPO="https://github.com"
-          git clone --depth 1 "${REPO}/openwrt/openwrt.git" openwrt
+          git clone "${REPO}/openwrt/openwrt.git" openwrt
           cd openwrt
+          git checkout $(git rev-list -n 1 --before="2026-12-03" HEAD)
           git apply ../0001-*.patch
 
           KDIR=$(find target/linux/econet -maxdepth 1 -type d -name "patches-*" | sort -V | tail -n 1)
@@ -29,19 +30,16 @@ jobs:
           printf 'CONFIG_TARGET_econet=y\nCONFIG_TARGET_econet_en751627=y\nCONFIG_TARGET_econet_en751627_DEVICE_dlink_dsl-g2452ge=y\n' > .config
           make defconfig
 
-          # Prepare kernel source so all upstream econet drivers are extracted
           make target/linux/prepare -j$(nproc) V=s
 
-          # Locate econet_port.c inside extracted build_dir or source tree and apply 0002 & 0003
           ETH_FILE=$(find . -name "econet_port.c" | head -n 1)
           echo "Found econet_port.c at: $ETH_FILE"
           ETH_DIR=$(dirname "$ETH_FILE")
           patch -d "$ETH_DIR" -p1 < ../0002-*.patch
           patch -d "$ETH_DIR" -p1 < ../0003-*.patch
 
-          # Verify DTS compiles cleanly
           cpp -nostdinc -I target/linux/econet/dts -I build_dir/target-mips_24kc_musl/linux-econet_en751627/linux-*/include -undef -x assembler-with-cpp target/linux/econet/dts/en751627_dlink_dsl-g2452ge.dts | dtc -I dts -O dtb -o /tmp/test.dtb
-          echo "ALL CHECKS PASSED! econet_port.c dir: $ETH_DIR"
+          echo "ALL CHECKS PASSED!"
 
   build:
     name: 2. Full OpenWrt Build
@@ -55,8 +53,9 @@ jobs:
       - name: Prepare & compile firmware
         run: |
           REPO="https://github.com"
-          git clone --depth 1 "${REPO}/openwrt/openwrt.git" openwrt
+          git clone "${REPO}/openwrt/openwrt.git" openwrt
           cd openwrt
+          git checkout $(git rev-list -n 1 --before="2026-12-03" HEAD)
           git apply ../0001-*.patch
 
           KDIR=$(find target/linux/econet -maxdepth 1 -type d -name "patches-*" | sort -V | tail -n 1)
@@ -68,7 +67,6 @@ jobs:
           printf 'CONFIG_TARGET_econet=y\nCONFIG_TARGET_econet_en751627=y\nCONFIG_TARGET_econet_en751627_DEVICE_dlink_dsl-g2452ge=y\nCONFIG_PACKAGE_luci=y\nCONFIG_PACKAGE_kmod-mt7603=y\nCONFIG_PACKAGE_kmod-mt7615e=y\nCONFIG_PACKAGE_kmod-mt7663-firmware-ap=y\nCONFIG_PACKAGE_kmod-usb-storage=y\nCONFIG_PACKAGE_kmod-fs-vfat=y\n' > .config
           make defconfig
 
-          # Prepare kernel, then apply 0002 and 0003 to extracted econet driver directory
           make target/linux/prepare -j$(nproc)
           ETH_DIR=$(dirname $(find build_dir -name "econet_port.c" | head -n 1))
           patch -d "$ETH_DIR" -p1 < ../0002-*.patch
