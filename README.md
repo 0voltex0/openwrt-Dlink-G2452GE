@@ -1,4 +1,4 @@
-# OpenWrt Support for TP-Link Archer VX1800v (EcoNet EN751627)
+# OpenWrt Support for Dlink-G2452GE (EcoNet EN751627)
 
 Initial OpenWrt port (tested on OpenWrt SNAPSHOT, Linux 6.18.64, target `econet/en751627`) for the **TP-Link Archer VX1800v**.
 
