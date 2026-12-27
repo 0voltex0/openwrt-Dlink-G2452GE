@@ -17,6 +17,7 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y build-essential flex bison g++ gawk gettext git libncurses-dev libssl-dev python3-setuptools rsync unzip zlib1g-dev file wget device-tree-compiler
       - name: Verify patches and DTS
         run: |
+          set -e
           REPO="https://github.com"
           git clone "${REPO}/openwrt/openwrt.git" openwrt
           cd openwrt
@@ -24,7 +25,12 @@ jobs:
           git apply ../0001-*.patch
 
           KDIR=$(find target/linux/econet -maxdepth 1 -type d -name "patches-*" | sort -V | tail -n 1)
-          cp ../0004-*.patch "$KDIR/"
+
+          # NOTE: 0004 (WDT reboot) is intentionally NOT copied into $KDIR.
+          # It conflicts with upstream patch 100-econet-add-en7528-soc.patch
+          # (both edit arch/mips/econet/init.c in the same areas). We apply
+          # the WDT code directly to init.c AFTER `make target/linux/prepare`.
+
           cp ../en751627_dlink_dsl-g2452ge.dts target/linux/econet/dts/
           printf '\ndefine Device/dlink_dsl-g2452ge\n  $(Device/dsa-migration)\n  DEVICE_VENDOR := D-Link\n  DEVICE_MODEL := DSL-G2452GE\n  DEVICE_PACKAGES := kmod-mt7603 kmod-mt7615e kmod-mt7663-firmware-ap kmod-usb-storage kmod-fs-vfat\nendef\nTARGET_DEVICES += dlink_dsl-g2452ge\n' >> target/linux/econet/image/en751627.mk
           printf 'CONFIG_TARGET_econet=y\nCONFIG_TARGET_econet_en751627=y\nCONFIG_TARGET_econet_en751627_DEVICE_dlink_dsl-g2452ge=y\n' > .config
@@ -52,6 +58,7 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y build-essential clang flex bison g++ gawk gcc-multilib g++-multilib gettext git libncurses-dev libssl-dev python3-setuptools rsync unzip zlib1g-dev file wget
       - name: Prepare & compile firmware
         run: |
+          set -e
           REPO="https://github.com"
           git clone "${REPO}/openwrt/openwrt.git" openwrt
           cd openwrt
@@ -59,7 +66,9 @@ jobs:
           git apply ../0001-*.patch
 
           KDIR=$(find target/linux/econet -maxdepth 1 -type d -name "patches-*" | sort -V | tail -n 1)
-          cp ../0004-*.patch "$KDIR/"
+
+          # NOTE: 0004 is NOT copied into $KDIR (see pre-check job comment).
+
           cp ../en751627_dlink_dsl-g2452ge.dts target/linux/econet/dts/
           printf '\ndefine Device/dlink_dsl-g2452ge\n  $(Device/dsa-migration)\n  DEVICE_VENDOR := D-Link\n  DEVICE_MODEL := DSL-G2452GE\n  DEVICE_PACKAGES := kmod-mt7603 kmod-mt7615e kmod-mt7663-firmware-ap kmod-usb-storage kmod-fs-vfat\nendef\nTARGET_DEVICES += dlink_dsl-g2452ge\n' >> target/linux/econet/image/en751627.mk
 
@@ -68,9 +77,87 @@ jobs:
           make defconfig
 
           make target/linux/prepare -j$(nproc)
+
+          # Apply econet_port.c / econet_qdma.c bugfix patches
           ETH_DIR=$(dirname $(find build_dir -name "econet_port.c" | head -n 1))
           patch -d "$ETH_DIR" -p1 < ../0002-*.patch
           patch -d "$ETH_DIR" -p1 < ../0003-*.patch
+
+          # Apply EN751627 WDT5 reboot fix directly to init.c (avoids patch-100 clash).
+          cat > /tmp/fix_wdt.py << 'PYEOF'
+          #!/usr/bin/env python3
+          import glob, re, sys
+
+          candidates = glob.glob('build_dir/target-*/linux-econet*/linux-*/arch/mips/econet/init.c')
+          if not candidates:
+              print("FATAL: arch/mips/econet/init.c not found in build_dir")
+              sys.exit(1)
+          init_file = candidates[0]
+          print(f"[WDT] Patching: {init_file}")
+
+          with open(init_file, 'r') as f:
+              src = f.read()
+
+          if 'CR_TIMER5_LDV' in src:
+              print("[WDT] Already patched, nothing to do.")
+              sys.exit(0)
+
+          # 1) Insert new register #defines right after '#define RESET ... BIT(31)'
+          m = re.search(r'(^#define\s+RESET\b[^\n]*\n)', src, re.MULTILINE)
+          if not m:
+              print("FATAL: Could not find '#define RESET' line in init.c")
+              sys.exit(1)
+
+          extra = (
+              '#define CR_AHB_SSR\t\t((void __iomem *)CKSEG1ADDR(0x1fb00074))\n'
+              '#define EN751221_REG_BUS\t((void __iomem *)CKSEG1ADDR(0x1fb00284))\n'
+              '#define CR_TIMER_CTL\t\t((void __iomem *)CKSEG1ADDR(0x1fbf0100))\n'
+              '#define CR_TIMER5_LDV\t\t((void __iomem *)CKSEG1ADDR(0x1fbf012c))\n'
+          )
+          src = src[:m.end()] + extra + src[m.end():]
+
+          # 2) Modify hw_reset(): add locals and append WDT5 sequence after the reset write
+          fn = re.search(
+              r'(static\s+void\s+hw_reset\s*\([^)]*\)\s*\n?\{)(.*?)(\n\})',
+              src, re.DOTALL
+          )
+          if not fn:
+              print("FATAL: Could not locate hw_reset() in init.c")
+              sys.exit(1)
+
+          body = fn.group(2)
+          if 'iowrite32(RESET, CR_AHB_RSTCR)' not in body:
+              print("FATAL: hw_reset() body does not contain 'iowrite32(RESET, CR_AHB_RSTCR)'")
+              sys.exit(1)
+
+          decls = (
+              '\n\tu32 bus_mhz = (ioread32(EN751221_REG_BUS) >> 12) & 0x3ff;'
+              '\n\tu32 ldv = bus_mhz ? (bus_mhz * 500U * 100U) : 0x00800000U;'
+              '\n\tu32 val;'
+          )
+          wdt_seq = (
+              '\n\n\t/* EN751627 WDT5 fallback reset so "reboot" actually resets the SoC */'
+              '\n\tiowrite32(0, CR_TIMER_CTL);'
+              '\n\tiowrite32(ldv, CR_TIMER5_LDV);'
+              '\n\tiowrite32(BIT(25) | BIT(13) | BIT(5), CR_TIMER_CTL);'
+              '\n\tval = ioread32(CR_AHB_SSR);'
+              '\n\tiowrite32(val & ~BIT(2), CR_AHB_SSR);'
+          )
+
+          new_body = decls + body
+          new_body = new_body.replace(
+              'iowrite32(RESET, CR_AHB_RSTCR);',
+              'iowrite32(RESET, CR_AHB_RSTCR);' + wdt_seq,
+              1,
+          )
+          src = src[:fn.start(2)] + new_body + src[fn.end(2):]
+
+          with open(init_file, 'w') as f:
+              f.write(src)
+          print("[WDT] Successfully patched init.c")
+          PYEOF
+
+          python3 /tmp/fix_wdt.py
 
           make -j$(nproc) || make target/linux/compile -j1 V=s
       - uses: actions/upload-artifact@v4
