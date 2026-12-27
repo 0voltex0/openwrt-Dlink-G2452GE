@@ -22,7 +22,10 @@ jobs:
           PATH_OPENWRT="openwrt/openwrt.git"
           git clone --depth 1 "${REPO}/${PATH_OPENWRT}" openwrt
           cd openwrt
-          for p in ../*.patch; do git apply "$p"; done
+          git apply ../0001-econet-en751627-add-tplink-archer-vx1800v.patch
+          KPATCH_DIR=$(find target/linux/econet -maxdepth 1 -type d -name "patches-*" | sort -V | tail -n 1)
+          echo "Using kernel patch dir: $KPATCH_DIR"
+          cp ../0002-*.patch ../0003-*.patch ../0004-*.patch "$KPATCH_DIR/"
           cp ../en751627_dlink_dsl-g2452ge.dts target/linux/econet/dts/
           cat << 'EOF' >> target/linux/econet/image/en751627.mk
 
