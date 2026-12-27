@@ -32,6 +32,48 @@ jobs:
           printf 'CONFIG_TARGET_econet=y\nCONFIG_TARGET_econet_en751627=y\nCONFIG_TARGET_econet_en751627_DEVICE_dlink_dsl-g2452ge=y\n' > .config
           make defconfig
 
+          # ---- Fetch econet_eth driver from upstream -----------------------
+          DRV_DIR="target/linux/econet/files/drivers/net/ethernet/econet"
+          mkdir -p "$DRV_DIR"
+          git clone --depth 1 https://github.com/cjdelisle/econet_eth.git /tmp/econet_eth
+          cp /tmp/econet_eth/*.c /tmp/econet_eth/*.h "$DRV_DIR/"
+          # Create Kconfig and Makefile if they are not in the repo
+          if [ ! -f "$DRV_DIR/Kconfig" ]; then
+            cat > "$DRV_DIR/Kconfig" << 'EOF'
+          # SPDX-License-Identifier: GPL-2.0-only
+          config NET_VENDOR_ECONET
+          	bool "EcoNet devices"
+          	depends on ECONET || COMPILE_TEST
+          	help
+          	  If you have an EcoNet SoC with ethernet, say Y.
+
+          if NET_VENDOR_ECONET
+
+          config NET_ECONET
+          	tristate "EcoNet SoC Gigabit Ethernet support"
+          	depends on NET_DSA || !NET_DSA
+          	select PAGE_POOL
+          	help
+          	  This driver supports the gigabit ethernet MAC in the
+          	  EcoNet EN751221 SoC. This device has two ports, two
+          	  QoS + DMA ("QDMA") subsystems, and a hardware
+          	  flow/NAT packet processing engine ("PPE").
+
+          endif #NET_VENDOR_ECONET
+          EOF
+          fi
+          if [ ! -f "$DRV_DIR/Makefile" ]; then
+            cat > "$DRV_DIR/Makefile" << 'EOF'
+          # SPDX-License-Identifier: GPL-2.0-only
+          #
+          # EcoNet SoC Ethernet MACs
+          #
+
+          obj-$(CONFIG_NET_ECONET) += econet-eth.o
+          econet-eth-y := econet_eth.o econet_eth_debug.o econet_qdma.o econet_port.o
+          EOF
+          fi
+
           make target/linux/prepare -j$(nproc) V=s
 
           # ---- Locate econet Ethernet driver sources (after prepare) ----
@@ -42,10 +84,6 @@ jobs:
             echo "============================================================"
             echo "ERROR: econet Ethernet driver sources not found in tree"
             echo "============================================================"
-            ls -la target/linux/econet/files/drivers/net/ethernet/econet/ 2>/dev/null \
-              || echo "(directory missing)"
-            find build_dir -type f \( -name "*econet*" -o -name "*en75*" \) -path "*net*" \
-              2>/dev/null | head -40 || true
             exit 1
           fi
 
@@ -86,6 +124,47 @@ jobs:
           printf 'CONFIG_TARGET_econet=y\nCONFIG_TARGET_econet_en751627=y\nCONFIG_TARGET_econet_en751627_DEVICE_dlink_dsl-g2452ge=y\nCONFIG_PACKAGE_luci=y\nCONFIG_PACKAGE_kmod-mt7603=y\nCONFIG_PACKAGE_kmod-mt7615e=y\nCONFIG_PACKAGE_kmod-mt7663-firmware-ap=y\nCONFIG_PACKAGE_kmod-usb-storage=y\nCONFIG_PACKAGE_kmod-fs-vfat=y\n' > .config
           make defconfig
 
+          # ---- Fetch econet_eth driver from upstream -----------------------
+          DRV_DIR="target/linux/econet/files/drivers/net/ethernet/econet"
+          mkdir -p "$DRV_DIR"
+          git clone --depth 1 https://github.com/cjdelisle/econet_eth.git /tmp/econet_eth
+          cp /tmp/econet_eth/*.c /tmp/econet_eth/*.h "$DRV_DIR/"
+          if [ ! -f "$DRV_DIR/Kconfig" ]; then
+            cat > "$DRV_DIR/Kconfig" << 'EOF'
+          # SPDX-License-Identifier: GPL-2.0-only
+          config NET_VENDOR_ECONET
+          	bool "EcoNet devices"
+          	depends on ECONET || COMPILE_TEST
+          	help
+          	  If you have an EcoNet SoC with ethernet, say Y.
+
+          if NET_VENDOR_ECONET
+
+          config NET_ECONET
+          	tristate "EcoNet SoC Gigabit Ethernet support"
+          	depends on NET_DSA || !NET_DSA
+          	select PAGE_POOL
+          	help
+          	  This driver supports the gigabit ethernet MAC in the
+          	  EcoNet EN751221 SoC. This device has two ports, two
+          	  QoS + DMA ("QDMA") subsystems, and a hardware
+          	  flow/NAT packet processing engine ("PPE").
+
+          endif #NET_VENDOR_ECONET
+          EOF
+          fi
+          if [ ! -f "$DRV_DIR/Makefile" ]; then
+            cat > "$DRV_DIR/Makefile" << 'EOF'
+          # SPDX-License-Identifier: GPL-2.0-only
+          #
+          # EcoNet SoC Ethernet MACs
+          #
+
+          obj-$(CONFIG_NET_ECONET) += econet-eth.o
+          econet-eth-y := econet_eth.o econet_eth_debug.o econet_qdma.o econet_port.o
+          EOF
+          fi
+
           make target/linux/prepare -j$(nproc)
 
           # ---- Locate econet Ethernet driver sources (after prepare) ----
@@ -93,7 +172,7 @@ jobs:
           ETH_QDMA_FILE=$(find . -type f -name "econet_qdma.c"  2>/dev/null | head -n 1)
 
           if [ -z "$ETH_PORT_FILE" ] || [ -z "$ETH_QDMA_FILE" ]; then
-            echo "ERROR: econet driver sources missing — add files to target/linux/econet/files/drivers/net/ethernet/econet/"
+            echo "ERROR: econet driver sources missing"
             exit 1
           fi
 
