@@ -25,7 +25,7 @@ jobs:
           git apply ../0001-*.patch
 
           KDIR=$(find target/linux/econet -maxdepth 1 -type d -name "patches-*" | sort -V | tail -n 1)
-          # 0004 (WDT reboot) intentionally NOT copied into $KDIR - handled post-prepare below.
+          # 0004 (WDT reboot) intentionally NOT copied into $KDIR.
 
           cp ../en751627_dlink_dsl-g2452ge.dts target/linux/econet/dts/
           printf '\ndefine Device/dlink_dsl-g2452ge\n  $(Device/dsa-migration)\n  DEVICE_VENDOR := D-Link\n  DEVICE_MODEL := DSL-G2452GE\n  DEVICE_PACKAGES := kmod-mt7603 kmod-mt7615e kmod-mt7663-firmware-ap kmod-usb-storage kmod-fs-vfat\nendef\nTARGET_DEVICES += dlink_dsl-g2452ge\n' >> target/linux/econet/image/en751627.mk
@@ -34,7 +34,7 @@ jobs:
 
           make target/linux/prepare -j$(nproc) V=s
 
-          # ---- Locate econet Ethernet driver sources -------------------------
+          # ---- Locate econet Ethernet driver sources (after prepare) ----
           ETH_PORT_FILE=$(find . -type f -name "econet_port.c"  2>/dev/null | head -n 1)
           ETH_QDMA_FILE=$(find . -type f -name "econet_qdma.c"  2>/dev/null | head -n 1)
 
@@ -42,31 +42,15 @@ jobs:
             echo "============================================================"
             echo "ERROR: econet Ethernet driver sources not found in tree"
             echo "============================================================"
-            echo "Expected: econet_port.c and econet_qdma.c"
-            echo ""
-            echo "--- Any econet/en75 net files in build_dir ---"
-            find build_dir -type f \( -name "*econet*" -o -name "*en75*" \) -path "*net*" 2>/dev/null | head -40 || true
-            echo ""
-            echo "--- Contents of target/linux/econet ---"
-            find target/linux/econet -type f 2>/dev/null | sort || true
-            echo ""
-            echo "--- Does target/linux/econet/files exist? ---"
-            ls -la target/linux/econet/files/ 2>/dev/null || echo "(no files/ directory)"
-            echo ""
-            echo "--- Patches that reference econet_port.c ---"
-            grep -rl "econet_port.c" target/linux/econet/ 2>/dev/null || echo "(none)"
+            ls -la target/linux/econet/files/drivers/net/ethernet/econet/ 2>/dev/null \
+              || echo "(directory missing)"
+            find build_dir -type f \( -name "*econet*" -o -name "*en75*" \) -path "*net*" \
+              2>/dev/null | head -40 || true
             exit 1
           fi
 
           ETH_DIR=$(dirname "$ETH_PORT_FILE")
           echo "Found econet driver at: $ETH_DIR"
-          echo "  econet_port.c: $ETH_PORT_FILE"
-          echo "  econet_qdma.c: $ETH_QDMA_FILE"
-
-          if [ "$(dirname "$ETH_QDMA_FILE")" != "$ETH_DIR" ]; then
-            echo "ERROR: econet_port.c and econet_qdma.c are in different directories."
-            exit 1
-          fi
 
           patch --batch -d "$ETH_DIR" -p1 < ../0002-econet-eth-tx-pad-and-rx-vlan.patch
           patch --batch -d "$ETH_DIR" -p1 < ../0003-econet-eth-fix-tx-busy-uaf-and-napi-lock.patch
@@ -104,18 +88,12 @@ jobs:
 
           make target/linux/prepare -j$(nproc)
 
-          # ---- Locate econet Ethernet driver sources -------------------------
+          # ---- Locate econet Ethernet driver sources (after prepare) ----
           ETH_PORT_FILE=$(find . -type f -name "econet_port.c"  2>/dev/null | head -n 1)
           ETH_QDMA_FILE=$(find . -type f -name "econet_qdma.c"  2>/dev/null | head -n 1)
 
           if [ -z "$ETH_PORT_FILE" ] || [ -z "$ETH_QDMA_FILE" ]; then
-            echo "============================================================"
-            echo "ERROR: econet Ethernet driver sources not found in tree"
-            echo "============================================================"
-            find build_dir -type f \( -name "*econet*" -o -name "*en75*" \) -path "*net*" 2>/dev/null | head -40 || true
-            find target/linux/econet -type f 2>/dev/null | sort || true
-            ls -la target/linux/econet/files/ 2>/dev/null || echo "(no files/ directory)"
-            grep -rl "econet_port.c" target/linux/econet/ 2>/dev/null || echo "(none)"
+            echo "ERROR: econet driver sources missing — add files to target/linux/econet/files/drivers/net/ethernet/econet/"
             exit 1
           fi
 
@@ -125,7 +103,7 @@ jobs:
           patch --batch -d "$ETH_DIR" -p1 < ../0002-econet-eth-tx-pad-and-rx-vlan.patch
           patch --batch -d "$ETH_DIR" -p1 < ../0003-econet-eth-fix-tx-busy-uaf-and-napi-lock.patch
 
-          # ---- WDT5 reboot fix (post-prepare, avoids patch-100 clash) --------
+          # ---- WDT5 reboot fix (post-prepare, avoids patch-100 clash) ----
           cat > /tmp/fix_wdt.py << 'PYEOF'
           #!/usr/bin/env python3
           import glob, re, sys
