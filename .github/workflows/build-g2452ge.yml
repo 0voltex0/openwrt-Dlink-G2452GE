@@ -25,18 +25,24 @@ jobs:
           git apply ../0001-*.patch
 
           KDIR=$(find target/linux/econet -maxdepth 1 -type d -name "patches-*" | sort -V | tail -n 1)
-          # 0004 (WDT reboot) intentionally NOT copied into $KDIR.
+          # 0004 (WDT reboot) intentionally NOT copied into $KDIR — applied post-prepare.
 
           cp ../en751627_dlink_dsl-g2452ge.dts target/linux/econet/dts/
           printf '\ndefine Device/dlink_dsl-g2452ge\n  $(Device/dsa-migration)\n  DEVICE_VENDOR := D-Link\n  DEVICE_MODEL := DSL-G2452GE\n  DEVICE_PACKAGES := kmod-mt7603 kmod-mt7615e kmod-mt7663-firmware-ap kmod-usb-storage kmod-fs-vfat\nendef\nTARGET_DEVICES += dlink_dsl-g2452ge\n' >> target/linux/econet/image/en751627.mk
           printf 'CONFIG_TARGET_econet=y\nCONFIG_TARGET_econet_en751627=y\nCONFIG_TARGET_econet_en751627_DEVICE_dlink_dsl-g2452ge=y\n' > .config
           make defconfig
 
-          # ---- Fetch econet_eth driver from upstream -----------------------
+          # ---- Fetch upstream econet_eth driver ----------------------------
+          # Upstream already contains the TX -EBUSY UAF fix (PR #10),
+          # multi-queue wake + TX padding fixes (PR #12). No local driver
+          # patches (0002/0003) are needed.
           DRV_DIR="target/linux/econet/files/drivers/net/ethernet/econet"
           mkdir -p "$DRV_DIR"
           git clone --depth 1 https://github.com/cjdelisle/econet_eth.git /tmp/econet_eth
-          cp /tmp/econet_eth/*.c /tmp/econet_eth/*.h "$DRV_DIR/"
+          cp /tmp/econet_eth/*.c /tmp/econet_eth/*.h "$DRV_DIR/" 2>/dev/null || true
+
+          # The repo is an out-of-tree module; add Kconfig + Makefile so the
+          # kernel build system can pick it up.
           if [ ! -f "$DRV_DIR/Kconfig" ]; then
             cat > "$DRV_DIR/Kconfig" << 'EOF'
           # SPDX-License-Identifier: GPL-2.0-only
@@ -54,9 +60,7 @@ jobs:
           	select PAGE_POOL
           	help
           	  This driver supports the gigabit ethernet MAC in the
-          	  EcoNet EN751221 SoC. This device has two ports, two
-          	  QoS + DMA ("QDMA") subsystems, and a hardware
-          	  flow/NAT packet processing engine ("PPE").
+          	  EcoNet EN751221 SoC.
 
           endif #NET_VENDOR_ECONET
           EOF
@@ -64,10 +68,6 @@ jobs:
           if [ ! -f "$DRV_DIR/Makefile" ]; then
             cat > "$DRV_DIR/Makefile" << 'EOF'
           # SPDX-License-Identifier: GPL-2.0-only
-          #
-          # EcoNet SoC Ethernet MACs
-          #
-
           obj-$(CONFIG_NET_ECONET) += econet-eth.o
           econet-eth-y := econet_eth.o econet_eth_debug.o econet_qdma.o econet_port.o
           EOF
@@ -75,30 +75,24 @@ jobs:
 
           make target/linux/prepare -j$(nproc) V=s
 
-          # ---- Locate econet Ethernet driver sources (after prepare) ----
-          ETH_PORT_FILE=$(find . -type f -name "econet_port.c"  2>/dev/null | head -n 1)
-          ETH_QDMA_FILE=$(find . -type f -name "econet_qdma.c"  2>/dev/null | head -n 1)
-
-          if [ -z "$ETH_PORT_FILE" ] || [ -z "$ETH_QDMA_FILE" ]; then
-            echo "============================================================"
-            echo "ERROR: econet Ethernet driver sources not found"
-            echo "============================================================"
+          # ---- Verify the driver landed in build_dir -----------------------
+          ETH_PORT_FILE=$(find . -type f -name "econet_port.c" 2>/dev/null | head -n 1)
+          if [ -z "$ETH_PORT_FILE" ]; then
+            echo "ERROR: econet_port.c not found after prepare"
+            find build_dir -name "*econet*" 2>/dev/null | head -40 || true
             exit 1
           fi
+          echo "Found econet driver at: $(dirname "$ETH_PORT_FILE")"
 
-          ETH_DIR=$(dirname "$ETH_PORT_FILE")
-          echo "Found econet driver at: $ETH_DIR"
+          # Note: we do NOT apply 0002 or 0003 — both fixes are already in
+          # upstream cjdelisle/econet_eth (PR #10, PR #12). Applying them
+          # would conflict with already-fixed code.
 
-          # 1) TX padding fix
-          patch --batch -d "$ETH_DIR" -p1 < ../0002-econet-eth-tx-pad-only.patch
-
-          # 2) RX VLAN tag restoration (context-independent Python insertion)
-          python3 ../fix_rx_vlan.py "$ETH_QDMA_FILE"
-
-          # 3) TX -EBUSY UAF & NAPI lock fix
-          patch --batch -d "$ETH_DIR" -p1 < ../0003-econet-eth-fix-tx-busy-uaf-and-napi-lock.patch
-
-          cpp -nostdinc -I target/linux/econet/dts -I build_dir/target-mips_24kc_musl/linux-econet_en751627/linux-*/include -undef -x assembler-with-cpp target/linux/econet/dts/en751627_dlink_dsl-g2452ge.dts | dtc -I dts -O dtb -o /tmp/test.dtb
+          cpp -nostdinc -I target/linux/econet/dts \
+              -I build_dir/target-mips_24kc_musl/linux-econet_en751627/linux-*/include \
+              -undef -x assembler-with-cpp \
+              target/linux/econet/dts/en751627_dlink_dsl-g2452ge.dts | \
+              dtc -I dts -O dtb -o /tmp/test.dtb
           echo "ALL CHECKS PASSED!"
 
   build:
@@ -120,7 +114,7 @@ jobs:
           git apply ../0001-*.patch
 
           KDIR=$(find target/linux/econet -maxdepth 1 -type d -name "patches-*" | sort -V | tail -n 1)
-          # 0004 (WDT reboot) NOT copied into $KDIR.
+          # 0004 (WDT reboot) NOT copied into $KDIR — applied post-prepare.
 
           cp ../en751627_dlink_dsl-g2452ge.dts target/linux/econet/dts/
           printf '\ndefine Device/dlink_dsl-g2452ge\n  $(Device/dsa-migration)\n  DEVICE_VENDOR := D-Link\n  DEVICE_MODEL := DSL-G2452GE\n  DEVICE_PACKAGES := kmod-mt7603 kmod-mt7615e kmod-mt7663-firmware-ap kmod-usb-storage kmod-fs-vfat\nendef\nTARGET_DEVICES += dlink_dsl-g2452ge\n' >> target/linux/econet/image/en751627.mk
@@ -129,11 +123,12 @@ jobs:
           printf 'CONFIG_TARGET_econet=y\nCONFIG_TARGET_econet_en751627=y\nCONFIG_TARGET_econet_en751627_DEVICE_dlink_dsl-g2452ge=y\nCONFIG_PACKAGE_luci=y\nCONFIG_PACKAGE_kmod-mt7603=y\nCONFIG_PACKAGE_kmod-mt7615e=y\nCONFIG_PACKAGE_kmod-mt7663-firmware-ap=y\nCONFIG_PACKAGE_kmod-usb-storage=y\nCONFIG_PACKAGE_kmod-fs-vfat=y\n' > .config
           make defconfig
 
-          # ---- Fetch econet_eth driver from upstream -----------------------
+          # ---- Fetch upstream econet_eth driver ----------------------------
           DRV_DIR="target/linux/econet/files/drivers/net/ethernet/econet"
           mkdir -p "$DRV_DIR"
           git clone --depth 1 https://github.com/cjdelisle/econet_eth.git /tmp/econet_eth
-          cp /tmp/econet_eth/*.c /tmp/econet_eth/*.h "$DRV_DIR/"
+          cp /tmp/econet_eth/*.c /tmp/econet_eth/*.h "$DRV_DIR/" 2>/dev/null || true
+
           if [ ! -f "$DRV_DIR/Kconfig" ]; then
             cat > "$DRV_DIR/Kconfig" << 'EOF'
           # SPDX-License-Identifier: GPL-2.0-only
@@ -151,9 +146,7 @@ jobs:
           	select PAGE_POOL
           	help
           	  This driver supports the gigabit ethernet MAC in the
-          	  EcoNet EN751221 SoC. This device has two ports, two
-          	  QoS + DMA ("QDMA") subsystems, and a hardware
-          	  flow/NAT packet processing engine ("PPE").
+          	  EcoNet EN751221 SoC.
 
           endif #NET_VENDOR_ECONET
           EOF
@@ -161,37 +154,12 @@ jobs:
           if [ ! -f "$DRV_DIR/Makefile" ]; then
             cat > "$DRV_DIR/Makefile" << 'EOF'
           # SPDX-License-Identifier: GPL-2.0-only
-          #
-          # EcoNet SoC Ethernet MACs
-          #
-
           obj-$(CONFIG_NET_ECONET) += econet-eth.o
           econet-eth-y := econet_eth.o econet_eth_debug.o econet_qdma.o econet_port.o
           EOF
           fi
 
           make target/linux/prepare -j$(nproc)
-
-          # ---- Locate econet Ethernet driver sources (after prepare) ----
-          ETH_PORT_FILE=$(find . -type f -name "econet_port.c"  2>/dev/null | head -n 1)
-          ETH_QDMA_FILE=$(find . -type f -name "econet_qdma.c"  2>/dev/null | head -n 1)
-
-          if [ -z "$ETH_PORT_FILE" ] || [ -z "$ETH_QDMA_FILE" ]; then
-            echo "ERROR: econet driver sources missing"
-            exit 1
-          fi
-
-          ETH_DIR=$(dirname "$ETH_PORT_FILE")
-          echo "Found econet driver at: $ETH_DIR"
-
-          # 1) TX padding fix
-          patch --batch -d "$ETH_DIR" -p1 < ../0002-econet-eth-tx-pad-only.patch
-
-          # 2) RX VLAN tag restoration (context-independent Python insertion)
-          python3 ../fix_rx_vlan.py "$ETH_QDMA_FILE"
-
-          # 3) TX -EBUSY UAF & NAPI lock fix
-          patch --batch -d "$ETH_DIR" -p1 < ../0003-econet-eth-fix-tx-busy-uaf-and-napi-lock.patch
 
           # ---- WDT5 reboot fix (post-prepare, avoids patch-100 clash) ----
           cat > /tmp/fix_wdt.py << 'PYEOF'
