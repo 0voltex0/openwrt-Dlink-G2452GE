@@ -29,11 +29,12 @@ jobs:
 
           cp ../en751627_dlink_dsl-g2452ge.dts target/linux/econet/dts/
           printf '\ndefine Device/dlink_dsl-g2452ge\n  $(Device/dsa-migration)\n  DEVICE_VENDOR := D-Link\n  DEVICE_MODEL := DSL-G2452GE\n  DEVICE_PACKAGES := kmod-mt7603 kmod-mt7615e kmod-mt7663-firmware-ap kmod-usb-storage kmod-fs-vfat\nendef\nTARGET_DEVICES += dlink_dsl-g2452ge\n' >> target/linux/econet/image/en751627.mk
-          printf 'CONFIG_TARGET_econet=y\nCONFIG_TARGET_econet_en751627=y\nCONFIG_TARGET_econet_en751627_DEVICE_dlink_dsl-g2452ge=y\n' > .config
+
+          printf 'CONFIG_TARGET_econet=y\nCONFIG_TARGET_econet_en751627=y\nCONFIG_TARGET_econet_en751627_DEVICE_dlink_dsl-g2452ge=y\nCONFIG_TARGET_ROOTFS_INITRAMFS=y\n' > .config
           make defconfig
 
           # ---- Fetch upstream econet_eth driver ----------------------------
-          # Upstream already contains the TX -EBUSY UAF fix (PR #10),
+          # Upstream already contains the TX -EBUSY UAF fix (PR #10) and the
           # multi-queue wake + TX padding fixes (PR #12). No local driver
           # patches (0002/0003) are needed.
           DRV_DIR="target/linux/econet/files/drivers/net/ethernet/econet"
@@ -41,8 +42,6 @@ jobs:
           git clone --depth 1 https://github.com/cjdelisle/econet_eth.git /tmp/econet_eth
           cp /tmp/econet_eth/*.c /tmp/econet_eth/*.h "$DRV_DIR/" 2>/dev/null || true
 
-          # The repo is an out-of-tree module; add Kconfig + Makefile so the
-          # kernel build system can pick it up.
           if [ ! -f "$DRV_DIR/Kconfig" ]; then
             cat > "$DRV_DIR/Kconfig" << 'EOF'
           # SPDX-License-Identifier: GPL-2.0-only
@@ -84,10 +83,6 @@ jobs:
           fi
           echo "Found econet driver at: $(dirname "$ETH_PORT_FILE")"
 
-          # Note: we do NOT apply 0002 or 0003 — both fixes are already in
-          # upstream cjdelisle/econet_eth (PR #10, PR #12). Applying them
-          # would conflict with already-fixed code.
-
           cpp -nostdinc -I target/linux/econet/dts \
               -I build_dir/target-mips_24kc_musl/linux-econet_en751627/linux-*/include \
               -undef -x assembler-with-cpp \
@@ -120,7 +115,7 @@ jobs:
           printf '\ndefine Device/dlink_dsl-g2452ge\n  $(Device/dsa-migration)\n  DEVICE_VENDOR := D-Link\n  DEVICE_MODEL := DSL-G2452GE\n  DEVICE_PACKAGES := kmod-mt7603 kmod-mt7615e kmod-mt7663-firmware-ap kmod-usb-storage kmod-fs-vfat\nendef\nTARGET_DEVICES += dlink_dsl-g2452ge\n' >> target/linux/econet/image/en751627.mk
 
           ./scripts/feeds update -a && ./scripts/feeds install -a
-          printf 'CONFIG_TARGET_econet=y\nCONFIG_TARGET_econet_en751627=y\nCONFIG_TARGET_econet_en751627_DEVICE_dlink_dsl-g2452ge=y\nCONFIG_PACKAGE_luci=y\nCONFIG_PACKAGE_kmod-mt7603=y\nCONFIG_PACKAGE_kmod-mt7615e=y\nCONFIG_PACKAGE_kmod-mt7663-firmware-ap=y\nCONFIG_PACKAGE_kmod-usb-storage=y\nCONFIG_PACKAGE_kmod-fs-vfat=y\n' > .config
+          printf 'CONFIG_TARGET_econet=y\nCONFIG_TARGET_econet_en751627=y\nCONFIG_TARGET_econet_en751627_DEVICE_dlink_dsl-g2452ge=y\nCONFIG_TARGET_ROOTFS_INITRAMFS=y\nCONFIG_PACKAGE_luci=y\nCONFIG_PACKAGE_kmod-mt7603=y\nCONFIG_PACKAGE_kmod-mt7615e=y\nCONFIG_PACKAGE_kmod-mt7663-firmware-ap=y\nCONFIG_PACKAGE_kmod-usb-storage=y\nCONFIG_PACKAGE_kmod-fs-vfat=y\n' > .config
           make defconfig
 
           # ---- Fetch upstream econet_eth driver ----------------------------
