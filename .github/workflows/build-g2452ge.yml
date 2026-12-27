@@ -25,7 +25,17 @@ jobs:
           git apply ../0001-econet-en751627-add-tplink-archer-vx1800v.patch
           KPATCH_DIR=$(find target/linux/econet -maxdepth 1 -type d -name "patches-*" | sort -V | tail -n 1)
           echo "Using kernel patch dir: $KPATCH_DIR"
-          cp ../0002-*.patch ../0003-*.patch ../0004-*.patch "$KPATCH_DIR/"
+
+          # Fix missing drivers/net/ethernet/econet/ path prefix in 0002 and 0003
+          sed -e 's|--- a/econet_|--- a/drivers/net/ethernet/econet/econet_|g' \
+              -e 's|+++ b/econet_|+++ b/drivers/net/ethernet/econet/econet_|g' \
+              ../0002-econet-eth-tx-pad-and-rx-vlan.patch > "$KPATCH_DIR/0002-econet-eth-tx-pad-and-rx-vlan.patch"
+
+          sed -e 's|--- a/econet_|--- a/drivers/net/ethernet/econet/econet_|g' \
+              -e 's|+++ b/econet_|+++ b/drivers/net/ethernet/econet/econet_|g' \
+              ../0003-econet-eth-fix-tx-busy-uaf-and-napi-lock.patch > "$KPATCH_DIR/0003-econet-eth-fix-tx-busy-uaf-and-napi-lock.patch"
+
+          cp ../0004-*.patch "$KPATCH_DIR/"
           cp ../en751627_dlink_dsl-g2452ge.dts target/linux/econet/dts/
 
           cat << 'EOF' >> target/linux/econet/image/en751627.mk
