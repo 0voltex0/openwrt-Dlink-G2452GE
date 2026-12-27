@@ -1,64 +1,92 @@
-// SPDX-License-Identifier: GPL-2.0-or-later OR MIT
+// SPDX-License-Identifier: (GPL-2.0-only OR BSD-2-Clause)
 /dts-v1/;
 
-#include "en751627.dtsi"
 #include <dt-bindings/gpio/gpio.h>
 #include <dt-bindings/input/input.h>
+#include <dt-bindings/leds/common.h>
+
+#include "en751627.dtsi"
 
 / {
 	model = "D-Link DSL-G2452GE";
 	compatible = "dlink,dsl-g2452ge", "econet,en751627";
 
 	aliases {
-		serial0 = &uart1;
-	};
-
-	chosen {
-		bootargs = "ubi.mtd=openwrt_ubi";
-		stdout-path = "serial0:115200n8";
+		led-boot = &led_power_green;
+		led-failsafe = &led_power_green;
+		led-running = &led_power_green;
+		led-upgrade = &led_power_green;
 	};
 
 	memory@0 {
 		device_type = "memory";
-		reg = <0x00000000 0x10000000>; /* 256 MB */
+		reg = <0x00000000 0x10000000>;
 	};
 
-	gpio-keys-polled {
-		compatible = "gpio-keys-polled";
-		poll-interval = <100>;
+	chosen {
+		stdout-path = "/serial@1fbf0000:115200";
+		bootargs = "ubi.mtd=openwrt_ubi";
+	};
 
-		reset {
+	leds {
+		compatible = "gpio-leds";
+
+		led_power_green: power {
+			color = <LED_COLOR_ID_GREEN>;
+			function = LED_FUNCTION_POWER;
+			gpios = <&gpio0 1 GPIO_ACTIVE_LOW>;
+			default-state = "on";
+		};
+	};
+
+	keys {
+		compatible = "gpio-keys-polled";
+		poll-interval = <20>;
+
+		key-reset {
 			label = "reset";
 			gpios = <&gpio0 0 GPIO_ACTIVE_LOW>;
 			linux,code = <KEY_RESTART>;
 		};
 	};
+
+	ethernet: ethernet@1fb50000 {
+		compatible = "econet,en751221-eth";
+		reg = <0x1fb50000 0x10000>;
+
+		#address-cells = <1>;
+		#size-cells = <0>;
+
+		interrupt-parent = <&gic>;
+		interrupts = <GIC_SHARED 21 IRQ_TYPE_LEVEL_HIGH>,
+			     <GIC_SHARED 22 IRQ_TYPE_LEVEL_HIGH>;
+
+		resets = <&scu EN7523_FE_RST>,
+			 <&scu EN7523_FE_PDMA_RST>,
+			 <&scu EN7523_FE_QDMA_RST>,
+			 <&scu EN7523_GSW_RST>,
+			 <&scu EN7523_XPON_MAC_RST>,
+			 <&scu EN7523_XPON_PHY_RST>;
+		reset-names = "fe", "qdma0", "qdma1", "gsw",
+			      "xpon-mac", "xpon-phy";
+
+		gmac0: mac@0 {
+			compatible = "econet,eth-mac";
+			reg = <0>;
+			phy-mode = "trgmii";
+
+			fixed-link {
+				speed = <1000>;
+				full-duplex;
+				pause;
+			};
+		};
+	};
 };
 
-&uart1 {
+&nand {
 	status = "okay";
-};
-
-&eth {
-	status = "okay";
-	nvmem-cells = <&macaddr_bootloader>;
-	nvmem-cell-names = "mac-address";
-};
-
-&pcie0 {
-	status = "okay";
-};
-
-&pcie1 {
-	status = "okay";
-};
-
-&usb0 {
-	status = "okay";
-};
-
-&spi_nand {
-	status = "okay";
+	econet,bmt;
 
 	partitions {
 		compatible = "fixed-partitions";
@@ -67,35 +95,25 @@
 
 		partition@0 {
 			label = "bootloader";
-			reg = <0x0000000 0x0040000>;
+			reg = <0x0 0x40000>;
 			read-only;
-
-			nvmem-layout {
-				compatible = "fixed-layout";
-				#address-cells = <1>;
-				#size-cells = <1>;
-
-				macaddr_bootloader: macaddr@3ff00 {
-					reg = <0x3ff00 0x6>;
-				};
-			};
 		};
 
 		partition@40000 {
 			label = "romfile";
-			reg = <0x0040000 0x0040000>;
+			reg = <0x40000 0x40000>;
 			read-only;
 		};
 
 		partition@80000 {
 			label = "tclinux";
-			reg = <0x0080000 0x1900000>;
+			reg = <0x80000 0x1900000>;
 			read-only;
 		};
 
 		partition@1980000 {
 			label = "tclinux_slave";
-			reg = <0x1980000 0x0400000>;
+			reg = <0x1980000 0x400000>;
 		};
 
 		partition@1d80000 {
@@ -105,8 +123,25 @@
 
 		partition@3280000 {
 			label = "reservearea";
-			reg = <0x3280000 0x0120000>;
+			reg = <0x3280000 0x120000>;
 			read-only;
 		};
 	};
+};
+
+&pcie0 {
+	status = "okay";
+};
+
+&slot0 {
+	status = "okay";
+
+	wifi@0,0 {
+		compatible = "mediatek,mt76";
+		reg = <0x0000 0 0 0 0>;
+	};
+};
+
+&pcie1 {
+	status = "okay";
 };
