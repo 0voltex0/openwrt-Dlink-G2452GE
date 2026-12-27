@@ -26,6 +26,17 @@ Initial OpenWrt port (based on OpenWrt SNAPSHOT, Linux 6.18.x, target `econet/en
 | `openwrt_ubi` | `0x1d80000` | `0x1500000` (21 MB) | OpenWrt SquashFS + UBIFS overlay |
 | `reservearea` | `0x3280000` | `0x0120000` (1.125 MB) | Read-only (factory XML config, MACs & calibration) |
 
+## Stock NAND Partitions (`mtd0` – `mtd8`)
+1. `mtd0` (`bootloader`): `0x0000000` – `0x0040000` (256 KB, bootbase)
+2. `mtd1` (`romfile`): `0x0040000` – `0x0080000` (256 KB, default settings)
+3. `mtd2` (`kernel`): `0x0080000` – `0x04642b5` (~3.89 MB, primary kernel)
+4. `mtd3` (`rootfs`): `0x0480000` – `0x1430000` (~15.69 MB, primary root filesystem)
+5. `mtd4` (`tclinux`): `0x0080000` – `0x1980000` (25 MB, primary firmware container)
+6. `mtd5` (`kernel_slave`): `0x1980000` – `0x1d642b5` (~3.89 MB, backup kernel)
+7. `mtd6` (`rootfs_slave`): `0x1d80000` – `0x2d30000` (~15.69 MB, backup root filesystem)
+8. `mtd7` (`tclinux_slave`): `0x1980000` – `0x3280000` (25 MB, backup firmware container)
+9. `mtd8` (`reservearea`): `0x3280000` – `0x33a0000` (1.125 MB, calibration and factory XML)
+
 ## GPIO Mapping (Extracted from Stock `/proc/tc3162/led_def`)
 
 ### LEDs (all Active-Low)
