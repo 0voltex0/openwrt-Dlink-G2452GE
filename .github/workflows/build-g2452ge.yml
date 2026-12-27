@@ -18,7 +18,9 @@ jobs:
 
       - name: Clone OpenWrt & apply EN751627 patches
         run: |
-          git clone --depth 1 https://github.com
+          REPO="https://github.com"
+          PATH_OPENWRT="openwrt/openwrt.git"
+          git clone --depth 1 "${REPO}/${PATH_OPENWRT}" openwrt
           cd openwrt
           for p in ../*.patch; do git apply "$p"; done
           cp ../en751627_dlink_dsl-g2452ge.dts target/linux/econet/dts/
