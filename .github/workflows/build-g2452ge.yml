@@ -25,11 +25,7 @@ jobs:
           git apply ../0001-*.patch
 
           KDIR=$(find target/linux/econet -maxdepth 1 -type d -name "patches-*" | sort -V | tail -n 1)
-
-          # NOTE: 0004 (WDT reboot) is intentionally NOT copied into $KDIR.
-          # It conflicts with upstream patch 100-econet-add-en7528-soc.patch
-          # (both edit arch/mips/econet/init.c in the same areas). We apply
-          # the WDT code directly to init.c AFTER `make target/linux/prepare`.
+          # 0004 (WDT reboot) intentionally NOT copied into $KDIR - handled post-prepare below.
 
           cp ../en751627_dlink_dsl-g2452ge.dts target/linux/econet/dts/
           printf '\ndefine Device/dlink_dsl-g2452ge\n  $(Device/dsa-migration)\n  DEVICE_VENDOR := D-Link\n  DEVICE_MODEL := DSL-G2452GE\n  DEVICE_PACKAGES := kmod-mt7603 kmod-mt7615e kmod-mt7663-firmware-ap kmod-usb-storage kmod-fs-vfat\nendef\nTARGET_DEVICES += dlink_dsl-g2452ge\n' >> target/linux/econet/image/en751627.mk
@@ -38,11 +34,42 @@ jobs:
 
           make target/linux/prepare -j$(nproc) V=s
 
-          ETH_FILE=$(find . -name "econet_port.c" | head -n 1)
-          echo "Found econet_port.c at: $ETH_FILE"
-          ETH_DIR=$(dirname "$ETH_FILE")
-          patch -d "$ETH_DIR" -p1 < ../0002-*.patch
-          patch -d "$ETH_DIR" -p1 < ../0003-*.patch
+          # ---- Locate econet Ethernet driver sources -------------------------
+          ETH_PORT_FILE=$(find . -type f -name "econet_port.c"  2>/dev/null | head -n 1)
+          ETH_QDMA_FILE=$(find . -type f -name "econet_qdma.c"  2>/dev/null | head -n 1)
+
+          if [ -z "$ETH_PORT_FILE" ] || [ -z "$ETH_QDMA_FILE" ]; then
+            echo "============================================================"
+            echo "ERROR: econet Ethernet driver sources not found in tree"
+            echo "============================================================"
+            echo "Expected: econet_port.c and econet_qdma.c"
+            echo ""
+            echo "--- Any econet/en75 net files in build_dir ---"
+            find build_dir -type f \( -name "*econet*" -o -name "*en75*" \) -path "*net*" 2>/dev/null | head -40 || true
+            echo ""
+            echo "--- Contents of target/linux/econet ---"
+            find target/linux/econet -type f 2>/dev/null | sort || true
+            echo ""
+            echo "--- Does target/linux/econet/files exist? ---"
+            ls -la target/linux/econet/files/ 2>/dev/null || echo "(no files/ directory)"
+            echo ""
+            echo "--- Patches that reference econet_port.c ---"
+            grep -rl "econet_port.c" target/linux/econet/ 2>/dev/null || echo "(none)"
+            exit 1
+          fi
+
+          ETH_DIR=$(dirname "$ETH_PORT_FILE")
+          echo "Found econet driver at: $ETH_DIR"
+          echo "  econet_port.c: $ETH_PORT_FILE"
+          echo "  econet_qdma.c: $ETH_QDMA_FILE"
+
+          if [ "$(dirname "$ETH_QDMA_FILE")" != "$ETH_DIR" ]; then
+            echo "ERROR: econet_port.c and econet_qdma.c are in different directories."
+            exit 1
+          fi
+
+          patch --batch -d "$ETH_DIR" -p1 < ../0002-econet-eth-tx-pad-and-rx-vlan.patch
+          patch --batch -d "$ETH_DIR" -p1 < ../0003-econet-eth-fix-tx-busy-uaf-and-napi-lock.patch
 
           cpp -nostdinc -I target/linux/econet/dts -I build_dir/target-mips_24kc_musl/linux-econet_en751627/linux-*/include -undef -x assembler-with-cpp target/linux/econet/dts/en751627_dlink_dsl-g2452ge.dts | dtc -I dts -O dtb -o /tmp/test.dtb
           echo "ALL CHECKS PASSED!"
@@ -66,8 +93,7 @@ jobs:
           git apply ../0001-*.patch
 
           KDIR=$(find target/linux/econet -maxdepth 1 -type d -name "patches-*" | sort -V | tail -n 1)
-
-          # NOTE: 0004 is NOT copied into $KDIR (see pre-check job comment).
+          # 0004 (WDT reboot) NOT copied into $KDIR.
 
           cp ../en751627_dlink_dsl-g2452ge.dts target/linux/econet/dts/
           printf '\ndefine Device/dlink_dsl-g2452ge\n  $(Device/dsa-migration)\n  DEVICE_VENDOR := D-Link\n  DEVICE_MODEL := DSL-G2452GE\n  DEVICE_PACKAGES := kmod-mt7603 kmod-mt7615e kmod-mt7663-firmware-ap kmod-usb-storage kmod-fs-vfat\nendef\nTARGET_DEVICES += dlink_dsl-g2452ge\n' >> target/linux/econet/image/en751627.mk
@@ -78,12 +104,28 @@ jobs:
 
           make target/linux/prepare -j$(nproc)
 
-          # Apply econet_port.c / econet_qdma.c bugfix patches
-          ETH_DIR=$(dirname $(find build_dir -name "econet_port.c" | head -n 1))
-          patch -d "$ETH_DIR" -p1 < ../0002-*.patch
-          patch -d "$ETH_DIR" -p1 < ../0003-*.patch
+          # ---- Locate econet Ethernet driver sources -------------------------
+          ETH_PORT_FILE=$(find . -type f -name "econet_port.c"  2>/dev/null | head -n 1)
+          ETH_QDMA_FILE=$(find . -type f -name "econet_qdma.c"  2>/dev/null | head -n 1)
 
-          # Apply EN751627 WDT5 reboot fix directly to init.c (avoids patch-100 clash).
+          if [ -z "$ETH_PORT_FILE" ] || [ -z "$ETH_QDMA_FILE" ]; then
+            echo "============================================================"
+            echo "ERROR: econet Ethernet driver sources not found in tree"
+            echo "============================================================"
+            find build_dir -type f \( -name "*econet*" -o -name "*en75*" \) -path "*net*" 2>/dev/null | head -40 || true
+            find target/linux/econet -type f 2>/dev/null | sort || true
+            ls -la target/linux/econet/files/ 2>/dev/null || echo "(no files/ directory)"
+            grep -rl "econet_port.c" target/linux/econet/ 2>/dev/null || echo "(none)"
+            exit 1
+          fi
+
+          ETH_DIR=$(dirname "$ETH_PORT_FILE")
+          echo "Found econet driver at: $ETH_DIR"
+
+          patch --batch -d "$ETH_DIR" -p1 < ../0002-econet-eth-tx-pad-and-rx-vlan.patch
+          patch --batch -d "$ETH_DIR" -p1 < ../0003-econet-eth-fix-tx-busy-uaf-and-napi-lock.patch
+
+          # ---- WDT5 reboot fix (post-prepare, avoids patch-100 clash) --------
           cat > /tmp/fix_wdt.py << 'PYEOF'
           #!/usr/bin/env python3
           import glob, re, sys
@@ -102,7 +144,6 @@ jobs:
               print("[WDT] Already patched, nothing to do.")
               sys.exit(0)
 
-          # 1) Insert new register #defines right after '#define RESET ... BIT(31)'
           m = re.search(r'(^#define\s+RESET\b[^\n]*\n)', src, re.MULTILINE)
           if not m:
               print("FATAL: Could not find '#define RESET' line in init.c")
@@ -116,7 +157,6 @@ jobs:
           )
           src = src[:m.end()] + extra + src[m.end():]
 
-          # 2) Modify hw_reset(): add locals and append WDT5 sequence after the reset write
           fn = re.search(
               r'(static\s+void\s+hw_reset\s*\([^)]*\)\s*\n?\{)(.*?)(\n\})',
               src, re.DOTALL
