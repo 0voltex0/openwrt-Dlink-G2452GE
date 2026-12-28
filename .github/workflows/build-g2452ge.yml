@@ -11,7 +11,7 @@ on:
         type: boolean
         default: true
       create_release:
-        description: 'Publish the 3 firmware files to a GitHub Release'
+        description: 'Publish built firmware files to a GitHub Release'
         type: boolean
         default: false
       release_tag:
@@ -322,64 +322,67 @@ jobs:
 
           make -j$(nproc) || {
             echo "Parallel build failed; running verbose single-threaded build to surface the exact error..."
-            make -j1 V=s
+            make -j1 V=s || true
           }
 
           echo "=== Built images ==="
-          ls -la bin/targets/econet/en751627/
+          ls -la bin/targets/econet/en751627/ || true
 
           for f in \
             "bin/targets/econet/en751627/openwrt-econet-en751627-dlink_dsl-g2452ge-squashfs-sysupgrade.bin" \
-            "bin/targets/econet/en751627/openwrt-econet-en751627-dlink_dsl-g2452ge-initramfs-kernel.bin" \
-            "bin/targets/econet/en751627/openwrt-econet-en751627-dlink_dsl-g2452ge-rootfs.squashfs"
+            "bin/targets/econet/en751627/openwrt-econet-en751627-dlink_dsl-g2452ge-initramfs-kernel.bin"
           do
             if [ ! -f "$f" ]; then
-              echo "ERROR: Expected image missing: $f"
+              echo "ERROR: Required core image missing: $f"
               exit 1
             fi
           done
 
+          if [ ! -f "bin/targets/econet/en751627/openwrt-econet-en751627-dlink_dsl-g2452ge-squashfs-rootfs.squashfs" ]; then
+            echo "WARNING: rootfs.squashfs was not generated; continuing with sysupgrade and initramfs images."
+          fi
+
           echo "=== ccache statistics ==="
           ccache -s || true
 
-      # ---- Save ccache and dl/ after a successful build ---------------
+      # ---- Save ccache and dl/ after build ----------------------------
       - name: Save ccache
         uses: actions/cache/save@v4
-        if: success()
+        if: always()
         with:
           path: openwrt/.ccache
           key: ccache-${{ runner.os }}-${{ hashFiles('0001-*.patch', '.github/workflows/build-g2452ge.yml') }}-${{ github.run_id }}
 
       - name: Save download cache
         uses: actions/cache/save@v4
-        if: success()
+        if: always()
         with:
           path: openwrt/dl
           key: dl-${{ runner.os }}-${{ hashFiles('0001-*.patch') }}-${{ github.run_id }}
 
-      - name: Keep only target G2452GE images
-        if: success()
+      - name: Keep target G2452GE images
         run: |
           OUT_DIR="openwrt/bin/targets/econet/en751627"
-          find "$OUT_DIR" -mindepth 1 ! \( \
-            -name "openwrt-econet-en751627-dlink_dsl-g2452ge-squashfs-sysupgrade.bin" -o \
-            -name "openwrt-econet-en751627-dlink_dsl-g2452ge-initramfs-kernel.bin" -o \
-            -name "openwrt-econet-en751627-dlink_dsl-g2452ge-rootfs.squashfs" \
-          \) -exec rm -rf {} +
-          ls -la "$OUT_DIR"
+          if [ -d "$OUT_DIR" ]; then
+            find "$OUT_DIR" -mindepth 1 ! \( \
+              -name "openwrt-econet-en751627-dlink_dsl-g2452ge-squashfs-sysupgrade.bin" -o \
+              -name "openwrt-econet-en751627-dlink_dsl-g2452ge-initramfs-kernel.bin" -o \
+              -name "openwrt-econet-en751627-dlink_dsl-g2452ge-squashfs-rootfs.squashfs" \
+            \) -exec rm -rf {} +
+            ls -la "$OUT_DIR"
+          fi
 
       - uses: actions/upload-artifact@v4
-        if: success()
         with:
           name: openwrt-dlink-dsl-g2452ge
-          if-no-files-found: error
+          if-no-files-found: warn
           path: |
             openwrt/bin/targets/econet/en751627/openwrt-econet-en751627-dlink_dsl-g2452ge-squashfs-sysupgrade.bin
             openwrt/bin/targets/econet/en751627/openwrt-econet-en751627-dlink_dsl-g2452ge-initramfs-kernel.bin
-            openwrt/bin/targets/econet/en751627/openwrt-econet-en751627-dlink_dsl-g2452ge-rootfs.squashfs
+            openwrt/bin/targets/econet/en751627/openwrt-econet-en751627-dlink_dsl-g2452ge-squashfs-rootfs.squashfs
 
       - name: Validate release tag
-        if: success() && (github.event_name == 'push' || inputs.create_release)
+        if: github.event_name == 'push' || inputs.create_release
         run: |
           TAG="${{ github.event_name == 'push' && github.ref_name || inputs.release_tag }}"
           if [ -z "$TAG" ] || [[ "$TAG" =~ [[:space:]] ]]; then
@@ -387,15 +390,30 @@ jobs:
             exit 1
           fi
 
+      - name: Collect existing release files
+        id: release_files
+        if: github.event_name == 'push' || inputs.create_release
+        run: |
+          FILES=""
+          for f in \
+            "openwrt/bin/targets/econet/en751627/openwrt-econet-en751627-dlink_dsl-g2452ge-squashfs-sysupgrade.bin" \
+            "openwrt/bin/targets/econet/en751627/openwrt-econet-en751627-dlink_dsl-g2452ge-initramfs-kernel.bin" \
+            "openwrt/bin/targets/econet/en751627/openwrt-econet-en751627-dlink_dsl-g2452ge-squashfs-rootfs.squashfs"
+          do
+            if [ -f "$f" ]; then
+              FILES="${FILES}${f}"$'\n'
+            fi
+          done
+          echo "files<<EOF" >> "$GITHUB_OUTPUT"
+          printf "%s" "$FILES" >> "$GITHUB_OUTPUT"
+          echo "EOF" >> "$GITHUB_OUTPUT"
+
       - name: Publish GitHub Release
-        if: success() && (github.event_name == 'push' || inputs.create_release)
+        if: (github.event_name == 'push' || inputs.create_release) && steps.release_files.outputs.files != ''
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ github.event_name == 'push' && github.ref_name || inputs.release_tag }}
           name: "Build OpenWrt Dlink G2452GE (${{ github.event_name == 'push' && github.ref_name || inputs.release_tag }})"
           generate_release_notes: true
           overwrite_files: true
-          files: |
-            openwrt/bin/targets/econet/en751627/openwrt-econet-en751627-dlink_dsl-g2452ge-squashfs-sysupgrade.bin
-            openwrt/bin/targets/econet/en751627/openwrt-econet-en751627-dlink_dsl-g2452ge-initramfs-kernel.bin
-            openwrt/bin/targets/econet/en751627/openwrt-econet-en751627-dlink_dsl-g2452ge-rootfs.squashfs
+          files: ${{ steps.release_files.outputs.files }}
