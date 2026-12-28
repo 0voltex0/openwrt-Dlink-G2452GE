@@ -1,12 +1,22 @@
 name: Build OpenWrt G2452GE
 
 on:
+  push:
+    tags:
+      - 'v*'
   workflow_dispatch:
     inputs:
       run_full_build:
         description: 'Run full firmware build after check passes'
         type: boolean
         default: true
+      create_release:
+        description: 'Publish the 3 firmware files to a GitHub Release'
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
 
 jobs:
   pre-check:
@@ -89,7 +99,7 @@ jobs:
   build:
     name: 2. Full OpenWrt Build
     needs: pre-check
-    if: ${{ inputs.run_full_build }}
+    if: ${{ github.event_name == 'push' || inputs.run_full_build }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -285,6 +295,16 @@ jobs:
           name: openwrt-dlink-dsl-g2452ge
           if-no-files-found: error
           path: |
+            openwrt/bin/targets/econet/en751627/openwrt-econet-en751627-dlink_dsl-g2452ge-squashfs-sysupgrade.bin
+            openwrt/bin/targets/econet/en751627/openwrt-econet-en751627-dlink_dsl-g2452ge-initramfs-kernel.bin
+            openwrt/bin/targets/econet/en751627/openwrt-econet-en751627-dlink_dsl-g2452ge-rootfs.squashfs
+
+      - name: Publish GitHub Release
+        if: success() && (github.event_name == 'push' || inputs.create_release)
+        uses: softprops/action-gh-release@v2
+        with:
+          generate_release_notes: true
+          files: |
             openwrt/bin/targets/econet/en751627/openwrt-econet-en751627-dlink_dsl-g2452ge-squashfs-sysupgrade.bin
             openwrt/bin/targets/econet/en751627/openwrt-econet-en751627-dlink_dsl-g2452ge-initramfs-kernel.bin
             openwrt/bin/targets/econet/en751627/openwrt-econet-en751627-dlink_dsl-g2452ge-rootfs.squashfs
