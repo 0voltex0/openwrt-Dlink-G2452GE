@@ -29,66 +29,18 @@ jobs:
 
           cp ../en751627_dlink_dsl-g2452ge.dts target/linux/econet/dts/
 
-          # FIX: the device block must be inserted BEFORE the file's
-          # "$(eval $(call BuildImage))" line, not appended after it. A plain
-          # `>>` append (what this workflow did before) puts the block after
-          # that eval, where OpenWrt's image build machinery never sees it -
-          # the device silently never gets registered, which is exactly why
-          # earlier builds produced vx1800v/ex3301 images instead of this
-          # one: those devices are defined correctly, above the eval; this
-          # one wasn't.
-          IMG_MK="target/linux/econet/image/en751627.mk"
-          if ! grep -q 'Device/dlink_dsl-g2452ge' "$IMG_MK"; then
-            python3 - "$IMG_MK" << 'PYEOF'
-          import sys
-          path = sys.argv[1]
-          block = '''
-          define Device/dlink_dsl-g2452ge
-            $(Device/dsa-migration)
-            DEVICE_VENDOR := D-Link
-            DEVICE_MODEL := DSL-G2452GE
-            DEVICE_PACKAGES := kmod-mt7603 kmod-mt7615e kmod-mt7663-firmware-ap kmod-usb-storage kmod-fs-vfat
-          endef
-          TARGET_DEVICES += dlink_dsl-g2452ge
-          '''
-          src = open(path).read()
-          marker = "$(eval $(call BuildImage))"
-          if marker not in src:
-              sys.exit("ERROR: no '$(eval $(call BuildImage))' found in " + path)
-          src = src.replace(marker, block + "\n" + marker, 1)
-          open(path, 'w').write(src)
-          print("inserted dlink_dsl-g2452ge device block before BuildImage eval")
-          PYEOF
-          fi
+          # Add D-Link device with explicit DEVICE_DTS so the build system can
+          # locate en751627_dlink_dsl-g2452ge.dts.
+          printf '\ndefine Device/dlink_dsl-g2452ge\n  $(Device/dsa-migration)\n  DEVICE_VENDOR := D-Link\n  DEVICE_MODEL := DSL-G2452GE\n  DEVICE_DTS := en751627_dlink_dsl-g2452ge\n  DEVICE_PACKAGES := kmod-mt7603 kmod-mt7615e kmod-mt7663-firmware-ap kmod-usb-storage kmod-fs-vfat\nendef\nTARGET_DEVICES += dlink_dsl-g2452ge\n' >> target/linux/econet/image/en751627.mk
 
-          # Diagnostic: confirm exactly where the block landed, relative to
-          # the eval, before trusting defconfig/the build to pick it up.
-          echo "--- en751627.mk (post-insert) ---"
-          cat "$IMG_MK"
-          echo "--- end en751627.mk ---"
-
-          # Build ONLY this device: MULTI_PROFILE so the target doesn't
-          # silently fall back to a single default device, and the two
-          # upstream devices from 0001's patch / this subtarget explicitly
-          # turned off so a stray earlier .config value, feed default, or a
-          # future re-run of this workflow can't silently resurrect them.
-          # CONFIRM THE EXACT SYMBOL NAMES: these are my best guess from the
-          # Device/ names implied by the artifact filenames you got
-          # (openwrt-econet-en751627-tplink_archer-vx1800v-... and
-          # ...-zyxel_ex3301-...) - grep the actual en751627.mk this clone
-          # produces for "define Device/" to confirm both names exactly
-          # before relying on this; a wrong symbol name here is silently
-          # ignored by kconfig, not an error.
-          printf 'CONFIG_TARGET_econet=y\nCONFIG_TARGET_econet_en751627=y\nCONFIG_TARGET_MULTI_PROFILE=y\n# CONFIG_TARGET_econet_en751627_DEVICE_tplink_archer-vx1800v is not set\n# CONFIG_TARGET_econet_en751627_DEVICE_zyxel_ex3301 is not set\nCONFIG_TARGET_econet_en751627_DEVICE_dlink_dsl-g2452ge=y\nCONFIG_TARGET_ROOTFS_INITRAMFS=y\n' > .config
+          printf 'CONFIG_TARGET_econet=y\nCONFIG_TARGET_econet_en751627=y\nCONFIG_TARGET_econet_en751627_DEVICE_dlink_dsl-g2452ge=y\nCONFIG_TARGET_econet_en751627_DEVICE_tplink_archer-vx1800v=n\nCONFIG_TARGET_ROOTFS_INITRAMFS=y\n' > .config
           make defconfig
 
-          echo "--- selected econet en751627 devices in expanded .config ---"
-          grep '^CONFIG_TARGET_econet_en751627_DEVICE' .config || echo "(none matched - something is still wrong)"
+          echo "=== Device selection in .config ==="
+          grep 'DEVICE_dlink' .config || echo "dlink not in config"
+          grep 'DEVICE_tplink' .config || echo "tplink not in config"
 
           # ---- Fetch upstream econet_eth driver ----------------------------
-          # Upstream already contains the TX -EBUSY UAF fix (PR #10) and the
-          # multi-queue wake + TX padding fixes (PR #12). No local driver
-          # patches (0002/0003) are needed.
           DRV_DIR="target/linux/econet/files/drivers/net/ethernet/econet"
           mkdir -p "$DRV_DIR"
           git clone --depth 1 https://github.com/cjdelisle/econet_eth.git /tmp/econet_eth
@@ -126,7 +78,6 @@ jobs:
 
           make target/linux/prepare -j$(nproc) V=s
 
-          # ---- Verify the driver landed in build_dir -----------------------
           ETH_PORT_FILE=$(find . -type f -name "econet_port.c" 2>/dev/null | head -n 1)
           if [ -z "$ETH_PORT_FILE" ]; then
             echo "ERROR: econet_port.c not found after prepare"
@@ -164,45 +115,16 @@ jobs:
           # 0004 (WDT reboot) NOT copied into $KDIR — applied post-prepare.
 
           cp ../en751627_dlink_dsl-g2452ge.dts target/linux/econet/dts/
-
-          # Same insert-before-eval fix as pre-check (kept identical and
-          # independent here on purpose: this job does a fresh clone, so it
-          # must redo the fix itself, not rely on anything pre-check did).
-          IMG_MK="target/linux/econet/image/en751627.mk"
-          if ! grep -q 'Device/dlink_dsl-g2452ge' "$IMG_MK"; then
-            python3 - "$IMG_MK" << 'PYEOF'
-          import sys
-          path = sys.argv[1]
-          block = '''
-          define Device/dlink_dsl-g2452ge
-            $(Device/dsa-migration)
-            DEVICE_VENDOR := D-Link
-            DEVICE_MODEL := DSL-G2452GE
-            DEVICE_PACKAGES := kmod-mt7603 kmod-mt7615e kmod-mt7663-firmware-ap kmod-usb-storage kmod-fs-vfat
-          endef
-          TARGET_DEVICES += dlink_dsl-g2452ge
-          '''
-          src = open(path).read()
-          marker = "$(eval $(call BuildImage))"
-          if marker not in src:
-              sys.exit("ERROR: no '$(eval $(call BuildImage))' found in " + path)
-          src = src.replace(marker, block + "\n" + marker, 1)
-          open(path, 'w').write(src)
-          print("inserted dlink_dsl-g2452ge device block before BuildImage eval")
-          PYEOF
-          fi
-          echo "--- en751627.mk (post-insert) ---"
-          cat "$IMG_MK"
-          echo "--- end en751627.mk ---"
+          printf '\ndefine Device/dlink_dsl-g2452ge\n  $(Device/dsa-migration)\n  DEVICE_VENDOR := D-Link\n  DEVICE_MODEL := DSL-G2452GE\n  DEVICE_DTS := en751627_dlink_dsl-g2452ge\n  DEVICE_PACKAGES := kmod-mt7603 kmod-mt7615e kmod-mt7663-firmware-ap kmod-usb-storage kmod-fs-vfat\nendef\nTARGET_DEVICES += dlink_dsl-g2452ge\n' >> target/linux/econet/image/en751627.mk
 
           ./scripts/feeds update -a && ./scripts/feeds install -a
-          printf 'CONFIG_TARGET_econet=y\nCONFIG_TARGET_econet_en751627=y\nCONFIG_TARGET_MULTI_PROFILE=y\n# CONFIG_TARGET_econet_en751627_DEVICE_tplink_archer-vx1800v is not set\n# CONFIG_TARGET_econet_en751627_DEVICE_zyxel_ex3301 is not set\nCONFIG_TARGET_econet_en751627_DEVICE_dlink_dsl-g2452ge=y\nCONFIG_TARGET_ROOTFS_INITRAMFS=y\nCONFIG_PACKAGE_luci=y\nCONFIG_PACKAGE_kmod-mt7603=y\nCONFIG_PACKAGE_kmod-mt7615e=y\nCONFIG_PACKAGE_kmod-mt7663-firmware-ap=y\nCONFIG_PACKAGE_kmod-usb-storage=y\nCONFIG_PACKAGE_kmod-fs-vfat=y\n' > .config
+          printf 'CONFIG_TARGET_econet=y\nCONFIG_TARGET_econet_en751627=y\nCONFIG_TARGET_econet_en751627_DEVICE_dlink_dsl-g2452ge=y\nCONFIG_TARGET_econet_en751627_DEVICE_tplink_archer-vx1800v=n\nCONFIG_TARGET_ROOTFS_INITRAMFS=y\nCONFIG_PACKAGE_luci=y\nCONFIG_PACKAGE_kmod-mt7603=y\nCONFIG_PACKAGE_kmod-mt7615e=y\nCONFIG_PACKAGE_kmod-mt7663-firmware-ap=y\nCONFIG_PACKAGE_kmod-usb-storage=y\nCONFIG_PACKAGE_kmod-fs-vfat=y\n' > .config
           make defconfig
 
-          echo "--- selected econet en751627 devices in expanded .config ---"
-          grep '^CONFIG_TARGET_econet_en751627_DEVICE' .config || echo "(none matched - something is still wrong)"
+          echo "=== Device selection in .config ==="
+          grep 'DEVICE_dlink' .config || echo "dlink not in config"
+          grep 'DEVICE_tplink' .config || echo "tplink not in config"
 
-          # ---- Fetch upstream econet_eth driver ----------------------------
           DRV_DIR="target/linux/econet/files/drivers/net/ethernet/econet"
           mkdir -p "$DRV_DIR"
           git clone --depth 1 https://github.com/cjdelisle/econet_eth.git /tmp/econet_eth
@@ -315,6 +237,9 @@ jobs:
           python3 /tmp/fix_wdt.py
 
           make -j$(nproc) || make target/linux/compile -j1 V=s
+
+          echo "=== Built images ==="
+          ls -la bin/targets/econet/en751627/ || true
       - uses: actions/upload-artifact@v4
         with:
           name: openwrt-dlink-dsl-g2452ge
