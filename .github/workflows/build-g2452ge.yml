@@ -11,7 +11,7 @@ on:
         type: boolean
         default: true
       create_release:
-        description: 'Publish the 3 firmware files to a GitHub Release'
+        description: 'Publish the firmware files to a GitHub Release'
         type: boolean
         default: false
       release_tag:
@@ -24,7 +24,7 @@ permissions:
 
 jobs:
   pre-check:
-    name: 1. Fast Check (Patches & DTS)
+    name: 1. Fast Check (Patches, Recipes & DTS)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -32,7 +32,7 @@ jobs:
       - name: Install check tools
         run: sudo apt-get update && sudo apt-get install -y build-essential flex bison g++ gawk gettext git libncurses-dev libssl-dev python3-setuptools rsync unzip zlib1g-dev file wget device-tree-compiler ccache
 
-      - name: Verify patches and DTS
+      - name: Verify patches, image recipes, and DTS
         run: |
           set -e
           REPO="https://github.com"
@@ -54,16 +54,44 @@ jobs:
           KDIR=$(find target/linux/econet -maxdepth 1 -type d -name "patches-*" | sort -V | tail -n 1)
 
           cp ../en751627_dlink_dsl-g2452ge.dts target/linux/econet/dts/
-          printf '\ndefine Device/dlink_dsl-g2452ge\n  $(Device/dsa-migration)\n  DEVICE_VENDOR := D-Link\n  DEVICE_MODEL := DSL-G2452GE\n  DEVICE_DTS := en751627_dlink_dsl-g2452ge\n  SUPPORTED_DEVICES += dlink,dsl-g2452ge\n  IMAGES := sysupgrade.bin rootfs.squashfs\n  IMAGE/sysupgrade.bin := sysupgrade-tar | append-metadata\n  IMAGE/rootfs.squashfs := squashfs\n  DEVICE_PACKAGES := kmod-mt7603 kmod-mt7615e kmod-mt7663-firmware-ap kmod-usb-storage kmod-fs-vfat\nendef\nTARGET_DEVICES += dlink_dsl-g2452ge\n' >> target/linux/econet/image/en751627.mk
+          printf '\ndefine Device/dlink_dsl-g2452ge\n  $(Device/dsa-migration)\n  DEVICE_VENDOR := D-Link\n  DEVICE_MODEL := DSL-G2452GE\n  DEVICE_DTS := en751627_dlink_dsl-g2452ge\n  SUPPORTED_DEVICES += dlink,dsl-g2452ge\n  IMAGES := sysupgrade.bin\n  IMAGE/sysupgrade.bin := sysupgrade-tar | append-metadata\n  DEVICE_PACKAGES := kmod-mt7603 kmod-mt7615e kmod-mt7663-firmware-ap kmod-usb-storage kmod-fs-vfat\nendef\nTARGET_DEVICES += dlink_dsl-g2452ge\n' >> target/linux/econet/image/en751627.mk
+
+          echo "=== Checking IMAGE/* recipes against Build/* definitions ==="
+          python3 - << 'PYEOF'
+          import glob, re, sys
+
+          mk_files = glob.glob('target/linux/econet/image/*.mk') + glob.glob('target/linux/econet/image/Makefile') + glob.glob('include/image*.mk')
+          content = ""
+          for p in mk_files:
+              try:
+                  with open(p, 'r', errors='ignore') as f:
+                      content += "\n" + f.read()
+              except OSError:
+                  pass
+
+          defined_builds = set(re.findall(r'^\s*define\s+Build/([A-Za-z0-9_.-]+)', content, re.MULTILINE))
+          device_block = re.search(r'define\s+Device/dlink_dsl-g2452ge(.*?)endef', content, re.DOTALL)
+          if not device_block:
+              print("ERROR: Device/dlink_dsl-g2452ge not found")
+              sys.exit(1)
+
+          image_lines = re.findall(r'^\s*IMAGE/[^\s:=]+\s*:=\s*(.+)$', device_block.group(1), re.MULTILINE)
+          for expr in image_lines:
+              parts = [t.strip() for t in expr.split('|')]
+              for token in parts:
+                  # Check simple single-word Build/<token> recipes (skip parameterized calls)
+                  if re.fullmatch(r'[a-z0-9_-]+', token):
+                      if token not in defined_builds and token not in {'squashfs', 'initramfs', 'sysupgrade-tar', 'append-metadata', 'pad-to'}:
+                          print(f"ERROR: Recipe '{token}' in '{expr}' has no 'define Build/{token}' in econet/include image rules!")
+                          sys.exit(1)
+          print("Image recipe check passed.")
+          PYEOF
 
           printf 'CONFIG_TARGET_econet=y\nCONFIG_TARGET_econet_en751627=y\nCONFIG_TARGET_econet_en751627_DEVICE_dlink_dsl-g2452ge=y\nCONFIG_TARGET_econet_en751627_DEVICE_tplink_archer-vx1800v=n\nCONFIG_TARGET_ROOTFS_INITRAMFS=y\nCONFIG_TARGET_ROOTFS_SQUASHFS=y\n' > .config
           make defconfig
 
           echo "=== Device selection in .config ==="
-          grep 'DEVICE_dlink' .config || echo "dlink not in config"
-          grep 'DEVICE_tplink' .config || echo "tplink not in config"
-          grep 'ROOTFS_SQUASHFS' .config || echo "squashfs not enabled"
-          grep 'ROOTFS_INITRAMFS' .config || echo "initramfs not enabled"
+          grep -E 'DEVICE_dlink|DEVICE_tplink|ROOTFS_SQUASHFS|ROOTFS_INITRAMFS' .config
 
           DRV_DIR="target/linux/econet/files/drivers/net/ethernet/econet"
           mkdir -p "$DRV_DIR"
@@ -117,7 +145,10 @@ jobs:
               -undef -x assembler-with-cpp \
               target/linux/econet/dts/en751627_dlink_dsl-g2452ge.dts | \
               dtc -I dts -O dtb -o /tmp/test.dtb
-          echo "ALL CHECKS PASSED!"
+
+          echo "=== Dry-checking target/linux/image Makefile syntax ==="
+          make -n -C target/linux/econet/image install V=s >/dev/null
+          echo "ALL PRE-CHECKS PASSED!"
 
   build:
     name: 2. Full OpenWrt Build
@@ -180,21 +211,11 @@ jobs:
           KDIR=$(find target/linux/econet -maxdepth 1 -type d -name "patches-*" | sort -V | tail -n 1)
 
           cp ../en751627_dlink_dsl-g2452ge.dts target/linux/econet/dts/
-          printf '\ndefine Device/dlink_dsl-g2452ge\n  $(Device/dsa-migration)\n  DEVICE_VENDOR := D-Link\n  DEVICE_MODEL := DSL-G2452GE\n  DEVICE_DTS := en751627_dlink_dsl-g2452ge\n  SUPPORTED_DEVICES += dlink,dsl-g2452ge\n  IMAGES := sysupgrade.bin rootfs.squashfs\n  IMAGE/sysupgrade.bin := sysupgrade-tar | append-metadata\n  IMAGE/rootfs.squashfs := squashfs\n  DEVICE_PACKAGES := kmod-mt7603 kmod-mt7615e kmod-mt7663-firmware-ap kmod-usb-storage kmod-fs-vfat\nendef\nTARGET_DEVICES += dlink_dsl-g2452ge\n' >> target/linux/econet/image/en751627.mk
-
-          echo "=== Tail of target/linux/econet/image/en751627.mk ==="
-          tail -n 25 target/linux/econet/image/en751627.mk
+          printf '\ndefine Device/dlink_dsl-g2452ge\n  $(Device/dsa-migration)\n  DEVICE_VENDOR := D-Link\n  DEVICE_MODEL := DSL-G2452GE\n  DEVICE_DTS := en751627_dlink_dsl-g2452ge\n  SUPPORTED_DEVICES += dlink,dsl-g2452ge\n  IMAGES := sysupgrade.bin\n  IMAGE/sysupgrade.bin := sysupgrade-tar | append-metadata\n  DEVICE_PACKAGES := kmod-mt7603 kmod-mt7615e kmod-mt7663-firmware-ap kmod-usb-storage kmod-fs-vfat\nendef\nTARGET_DEVICES += dlink_dsl-g2452ge\n' >> target/linux/econet/image/en751627.mk
 
           ./scripts/feeds update -a && ./scripts/feeds install -a
           printf 'CONFIG_TARGET_econet=y\nCONFIG_TARGET_econet_en751627=y\nCONFIG_TARGET_econet_en751627_DEVICE_dlink_dsl-g2452ge=y\nCONFIG_TARGET_econet_en751627_DEVICE_tplink_archer-vx1800v=n\nCONFIG_TARGET_ROOTFS_INITRAMFS=y\nCONFIG_TARGET_ROOTFS_SQUASHFS=y\nCONFIG_DEVEL=y\nCONFIG_CCACHE=y\nCONFIG_PACKAGE_luci=y\nCONFIG_PACKAGE_kmod-mt7603=y\nCONFIG_PACKAGE_kmod-mt7615e=y\nCONFIG_PACKAGE_kmod-mt7663-firmware-ap=y\nCONFIG_PACKAGE_kmod-usb-storage=y\nCONFIG_PACKAGE_kmod-fs-vfat=y\n' > .config
           make defconfig
-
-          echo "=== Device selection in .config ==="
-          grep 'DEVICE_dlink' .config || echo "dlink not in config"
-          grep 'DEVICE_tplink' .config || echo "tplink not in config"
-          grep 'ROOTFS_SQUASHFS' .config || echo "squashfs not enabled"
-          grep 'ROOTFS_INITRAMFS' .config || echo "initramfs not enabled"
-          grep 'CCACHE' .config || echo "ccache not enabled"
 
           # Pre-fetch source tarballs into dl/ (populates the download cache)
           make download -j$(nproc)
@@ -305,21 +326,15 @@ jobs:
             make -j1 V=s
           }
 
-          echo "=== Running target/linux/install to ensure squashfs & sysupgrade images are packed ==="
-          make target/linux/install -j$(nproc) V=s
-
           echo "=== Built images ==="
           ls -la bin/targets/econet/en751627/
 
           for f in \
             "bin/targets/econet/en751627/openwrt-econet-en751627-dlink_dsl-g2452ge-squashfs-sysupgrade.bin" \
-            "bin/targets/econet/en751627/openwrt-econet-en751627-dlink_dsl-g2452ge-initramfs-kernel.bin" \
-            "bin/targets/econet/en751627/openwrt-econet-en751627-dlink_dsl-g2452ge-rootfs.squashfs"
+            "bin/targets/econet/en751627/openwrt-econet-en751627-dlink_dsl-g2452ge-initramfs-kernel.bin"
           do
             if [ ! -f "$f" ]; then
               echo "ERROR: Expected image missing: $f"
-              echo "=== Target image Makefile rules for dlink_dsl-g2452ge ==="
-              grep -n -C 15 "dlink_dsl-g2452ge" target/linux/econet/image/en751627.mk || true
               exit 1
             fi
           done
@@ -348,8 +363,7 @@ jobs:
           OUT_DIR="openwrt/bin/targets/econet/en751627"
           find "$OUT_DIR" -mindepth 1 ! \( \
             -name "openwrt-econet-en751627-dlink_dsl-g2452ge-squashfs-sysupgrade.bin" -o \
-            -name "openwrt-econet-en751627-dlink_dsl-g2452ge-initramfs-kernel.bin" -o \
-            -name "openwrt-econet-en751627-dlink_dsl-g2452ge-rootfs.squashfs" \
+            -name "openwrt-econet-en751627-dlink_dsl-g2452ge-initramfs-kernel.bin" \
           \) -exec rm -rf {} +
           ls -la "$OUT_DIR"
 
@@ -361,7 +375,6 @@ jobs:
           path: |
             openwrt/bin/targets/econet/en751627/openwrt-econet-en751627-dlink_dsl-g2452ge-squashfs-sysupgrade.bin
             openwrt/bin/targets/econet/en751627/openwrt-econet-en751627-dlink_dsl-g2452ge-initramfs-kernel.bin
-            openwrt/bin/targets/econet/en751627/openwrt-econet-en751627-dlink_dsl-g2452ge-rootfs.squashfs
 
       - name: Validate release tag
         if: success() && (github.event_name == 'push' || inputs.create_release)
@@ -383,4 +396,3 @@ jobs:
           files: |
             openwrt/bin/targets/econet/en751627/openwrt-econet-en751627-dlink_dsl-g2452ge-squashfs-sysupgrade.bin
             openwrt/bin/targets/econet/en751627/openwrt-econet-en751627-dlink_dsl-g2452ge-initramfs-kernel.bin
-            openwrt/bin/targets/econet/en751627/openwrt-econet-en751627-dlink_dsl-g2452ge-rootfs.squashfs
