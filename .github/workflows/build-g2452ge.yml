@@ -15,9 +15,9 @@ on:
         type: boolean
         default: false
       release_tag:
-        description: 'Tag name when running manually (e.g., v0.1.0-test)'
+        description: 'Valid git tag without spaces (e.g., v0.1.0-g2452ge)'
         type: string
-        default: ''
+        default: 'v0.1.0'
 
 permissions:
   contents: write
@@ -182,6 +182,9 @@ jobs:
           cp ../en751627_dlink_dsl-g2452ge.dts target/linux/econet/dts/
           printf '\ndefine Device/dlink_dsl-g2452ge\n  $(Device/dsa-migration)\n  DEVICE_VENDOR := D-Link\n  DEVICE_MODEL := DSL-G2452GE\n  DEVICE_DTS := en751627_dlink_dsl-g2452ge\n  SUPPORTED_DEVICES += dlink,dsl-g2452ge\n  IMAGES := sysupgrade.bin rootfs.squashfs\n  IMAGE/sysupgrade.bin := sysupgrade-tar | append-metadata\n  IMAGE/rootfs.squashfs := squashfs\n  DEVICE_PACKAGES := kmod-mt7603 kmod-mt7615e kmod-mt7663-firmware-ap kmod-usb-storage kmod-fs-vfat\nendef\nTARGET_DEVICES += dlink_dsl-g2452ge\n' >> target/linux/econet/image/en751627.mk
 
+          echo "=== Tail of target/linux/econet/image/en751627.mk ==="
+          tail -n 25 target/linux/econet/image/en751627.mk
+
           ./scripts/feeds update -a && ./scripts/feeds install -a
           printf 'CONFIG_TARGET_econet=y\nCONFIG_TARGET_econet_en751627=y\nCONFIG_TARGET_econet_en751627_DEVICE_dlink_dsl-g2452ge=y\nCONFIG_TARGET_econet_en751627_DEVICE_tplink_archer-vx1800v=n\nCONFIG_TARGET_ROOTFS_INITRAMFS=y\nCONFIG_TARGET_ROOTFS_SQUASHFS=y\nCONFIG_DEVEL=y\nCONFIG_CCACHE=y\nCONFIG_PACKAGE_luci=y\nCONFIG_PACKAGE_kmod-mt7603=y\nCONFIG_PACKAGE_kmod-mt7615e=y\nCONFIG_PACKAGE_kmod-mt7663-firmware-ap=y\nCONFIG_PACKAGE_kmod-usb-storage=y\nCONFIG_PACKAGE_kmod-fs-vfat=y\n' > .config
           make defconfig
@@ -297,10 +300,29 @@ jobs:
           PYEOF
           python3 /tmp/fix_wdt.py
 
-          make -j$(nproc) || make target/linux/compile -j1 V=s
+          make -j$(nproc) || {
+            echo "Parallel build failed; running verbose single-threaded build to surface the exact error..."
+            make -j1 V=s
+          }
+
+          echo "=== Running target/linux/install to ensure squashfs & sysupgrade images are packed ==="
+          make target/linux/install -j$(nproc) V=s
 
           echo "=== Built images ==="
-          ls -la bin/targets/econet/en751627/ || true
+          ls -la bin/targets/econet/en751627/
+
+          for f in \
+            "bin/targets/econet/en751627/openwrt-econet-en751627-dlink_dsl-g2452ge-squashfs-sysupgrade.bin" \
+            "bin/targets/econet/en751627/openwrt-econet-en751627-dlink_dsl-g2452ge-initramfs-kernel.bin" \
+            "bin/targets/econet/en751627/openwrt-econet-en751627-dlink_dsl-g2452ge-rootfs.squashfs"
+          do
+            if [ ! -f "$f" ]; then
+              echo "ERROR: Expected image missing: $f"
+              echo "=== Target image Makefile rules for dlink_dsl-g2452ge ==="
+              grep -n -C 15 "dlink_dsl-g2452ge" target/linux/econet/image/en751627.mk || true
+              exit 1
+            fi
+          done
 
           echo "=== ccache statistics ==="
           ccache -s || true
@@ -341,12 +363,23 @@ jobs:
             openwrt/bin/targets/econet/en751627/openwrt-econet-en751627-dlink_dsl-g2452ge-initramfs-kernel.bin
             openwrt/bin/targets/econet/en751627/openwrt-econet-en751627-dlink_dsl-g2452ge-rootfs.squashfs
 
+      - name: Validate release tag
+        if: success() && (github.event_name == 'push' || inputs.create_release)
+        run: |
+          TAG="${{ github.event_name == 'push' && github.ref_name || inputs.release_tag }}"
+          if [ -z "$TAG" ] || [[ "$TAG" =~ [[:space:]] ]]; then
+            echo "ERROR: Invalid release tag '$TAG'. Tag must be non-empty and contain no spaces."
+            exit 1
+          fi
+
       - name: Publish GitHub Release
         if: success() && (github.event_name == 'push' || inputs.create_release)
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ github.event_name == 'push' && github.ref_name || inputs.release_tag }}
+          name: "Build OpenWrt Dlink G2452GE (${{ github.event_name == 'push' && github.ref_name || inputs.release_tag }})"
           generate_release_notes: true
+          overwrite_files: true
           files: |
             openwrt/bin/targets/econet/en751627/openwrt-econet-en751627-dlink_dsl-g2452ge-squashfs-sysupgrade.bin
             openwrt/bin/targets/econet/en751627/openwrt-econet-en751627-dlink_dsl-g2452ge-initramfs-kernel.bin
