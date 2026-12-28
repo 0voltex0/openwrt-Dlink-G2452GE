@@ -36,7 +36,17 @@ jobs:
         run: |
           set -e
           REPO="https://github.com"
-          git clone "${REPO}/openwrt/openwrt.git" openwrt
+
+          if [ -d "openwrt/.git" ]; then
+            echo "Reusing existing openwrt repository..."
+            git -C openwrt reset --hard HEAD
+            git -C openwrt clean -fd -e .ccache -e dl
+            git -C openwrt fetch --all --tags
+          else
+            rm -rf openwrt
+            git clone "${REPO}/openwrt/openwrt.git" openwrt
+          fi
+
           cd openwrt
           git checkout $(git rev-list -n 1 --before="2026-12-03" HEAD)
           git apply ../0001-*.patch
@@ -57,7 +67,16 @@ jobs:
 
           DRV_DIR="target/linux/econet/files/drivers/net/ethernet/econet"
           mkdir -p "$DRV_DIR"
-          git clone --depth 1 https://github.com/cjdelisle/econet_eth.git /tmp/econet_eth
+
+          if [ -d "/tmp/econet_eth/.git" ]; then
+            git -C /tmp/econet_eth reset --hard HEAD
+            git -C /tmp/econet_eth clean -fd
+            git -C /tmp/econet_eth pull --ff-only || true
+          else
+            rm -rf /tmp/econet_eth
+            git clone --depth 1 https://github.com/cjdelisle/econet_eth.git /tmp/econet_eth
+          fi
+
           cp /tmp/econet_eth/*.c /tmp/econet_eth/*.h "$DRV_DIR/" 2>/dev/null || true
 
           if [ ! -f "$DRV_DIR/Kconfig" ]; then
@@ -143,7 +162,17 @@ jobs:
         run: |
           set -e
           REPO="https://github.com"
-          git clone "${REPO}/openwrt/openwrt.git" openwrt
+
+          if [ -d "openwrt/.git" ]; then
+            echo "Reusing existing openwrt repository..."
+            git -C openwrt reset --hard HEAD
+            git -C openwrt clean -fd -e .ccache -e dl
+            git -C openwrt fetch --all --tags
+          else
+            rm -rf openwrt
+            git clone "${REPO}/openwrt/openwrt.git" openwrt
+          fi
+
           cd openwrt
           git checkout $(git rev-list -n 1 --before="2026-12-03" HEAD)
           git apply ../0001-*.patch
@@ -169,7 +198,16 @@ jobs:
 
           DRV_DIR="target/linux/econet/files/drivers/net/ethernet/econet"
           mkdir -p "$DRV_DIR"
-          git clone --depth 1 https://github.com/cjdelisle/econet_eth.git /tmp/econet_eth
+
+          if [ -d "/tmp/econet_eth/.git" ]; then
+            git -C /tmp/econet_eth reset --hard HEAD
+            git -C /tmp/econet_eth clean -fd
+            git -C /tmp/econet_eth pull --ff-only || true
+          else
+            rm -rf /tmp/econet_eth
+            git clone --depth 1 https://github.com/cjdelisle/econet_eth.git /tmp/econet_eth
+          fi
+
           cp /tmp/econet_eth/*.c /tmp/econet_eth/*.h "$DRV_DIR/" 2>/dev/null || true
           if [ ! -f "$DRV_DIR/Kconfig" ]; then
             cat > "$DRV_DIR/Kconfig" << 'EOF'
