@@ -27,7 +27,7 @@ jobs:
           KDIR=$(find target/linux/econet -maxdepth 1 -type d -name "patches-*" | sort -V | tail -n 1)
 
           cp ../en751627_dlink_dsl-g2452ge.dts target/linux/econet/dts/
-          printf '\ndefine Device/dlink_dsl-g2452ge\n  $(Device/dsa-migration)\n  DEVICE_VENDOR := D-Link\n  DEVICE_MODEL := DSL-G2452GE\n  DEVICE_DTS := en751627_dlink_dsl-g2452ge\n  IMAGES := sysupgrade.bin\n  IMAGE/sysupgrade.bin := sysupgrade-tar | append-metadata\n  DEVICE_PACKAGES := kmod-mt7603 kmod-mt7615e kmod-mt7663-firmware-ap kmod-usb-storage kmod-fs-vfat\nendef\nTARGET_DEVICES += dlink_dsl-g2452ge\n' >> target/linux/econet/image/en751627.mk
+          printf '\ndefine Device/dlink_dsl-g2452ge\n  $(Device/dsa-migration)\n  DEVICE_VENDOR := D-Link\n  DEVICE_MODEL := DSL-G2452GE\n  DEVICE_DTS := en751627_dlink_dsl-g2452ge\n  SUPPORTED_DEVICES += dlink,dsl-g2452ge\n  IMAGES := sysupgrade.bin rootfs.squashfs\n  IMAGE/sysupgrade.bin := sysupgrade-tar | append-metadata\n  IMAGE/rootfs.squashfs := squashfs\n  DEVICE_PACKAGES := kmod-mt7603 kmod-mt7615e kmod-mt7663-firmware-ap kmod-usb-storage kmod-fs-vfat\nendef\nTARGET_DEVICES += dlink_dsl-g2452ge\n' >> target/linux/econet/image/en751627.mk
 
           printf 'CONFIG_TARGET_econet=y\nCONFIG_TARGET_econet_en751627=y\nCONFIG_TARGET_econet_en751627_DEVICE_dlink_dsl-g2452ge=y\nCONFIG_TARGET_econet_en751627_DEVICE_tplink_archer-vx1800v=n\nCONFIG_TARGET_ROOTFS_INITRAMFS=y\nCONFIG_TARGET_ROOTFS_SQUASHFS=y\n' > .config
           make defconfig
@@ -103,7 +103,7 @@ jobs:
           KDIR=$(find target/linux/econet -maxdepth 1 -type d -name "patches-*" | sort -V | tail -n 1)
 
           cp ../en751627_dlink_dsl-g2452ge.dts target/linux/econet/dts/
-          printf '\ndefine Device/dlink_dsl-g2452ge\n  $(Device/dsa-migration)\n  DEVICE_VENDOR := D-Link\n  DEVICE_MODEL := DSL-G2452GE\n  DEVICE_DTS := en751627_dlink_dsl-g2452ge\n  IMAGES := sysupgrade.bin\n  IMAGE/sysupgrade.bin := sysupgrade-tar | append-metadata\n  DEVICE_PACKAGES := kmod-mt7603 kmod-mt7615e kmod-mt7663-firmware-ap kmod-usb-storage kmod-fs-vfat\nendef\nTARGET_DEVICES += dlink_dsl-g2452ge\n' >> target/linux/econet/image/en751627.mk
+          printf '\ndefine Device/dlink_dsl-g2452ge\n  $(Device/dsa-migration)\n  DEVICE_VENDOR := D-Link\n  DEVICE_MODEL := DSL-G2452GE\n  DEVICE_DTS := en751627_dlink_dsl-g2452ge\n  SUPPORTED_DEVICES += dlink,dsl-g2452ge\n  IMAGES := sysupgrade.bin rootfs.squashfs\n  IMAGE/sysupgrade.bin := sysupgrade-tar | append-metadata\n  IMAGE/rootfs.squashfs := squashfs\n  DEVICE_PACKAGES := kmod-mt7603 kmod-mt7615e kmod-mt7663-firmware-ap kmod-usb-storage kmod-fs-vfat\nendef\nTARGET_DEVICES += dlink_dsl-g2452ge\n' >> target/linux/econet/image/en751627.mk
 
           ./scripts/feeds update -a && ./scripts/feeds install -a
           printf 'CONFIG_TARGET_econet=y\nCONFIG_TARGET_econet_en751627=y\nCONFIG_TARGET_econet_en751627_DEVICE_dlink_dsl-g2452ge=y\nCONFIG_TARGET_econet_en751627_DEVICE_tplink_archer-vx1800v=n\nCONFIG_TARGET_ROOTFS_INITRAMFS=y\nCONFIG_TARGET_ROOTFS_SQUASHFS=y\nCONFIG_PACKAGE_luci=y\nCONFIG_PACKAGE_kmod-mt7603=y\nCONFIG_PACKAGE_kmod-mt7615e=y\nCONFIG_PACKAGE_kmod-mt7663-firmware-ap=y\nCONFIG_PACKAGE_kmod-usb-storage=y\nCONFIG_PACKAGE_kmod-fs-vfat=y\n' > .config
