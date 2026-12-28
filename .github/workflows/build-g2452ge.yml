@@ -25,35 +25,29 @@ jobs:
           git apply ../0001-*.patch
 
           KDIR=$(find target/linux/econet -maxdepth 1 -type d -name "patches-*" | sort -V | tail -n 1)
-          # 0004 (WDT reboot) intentionally NOT copied into $KDIR — applied post-prepare.
 
           cp ../en751627_dlink_dsl-g2452ge.dts target/linux/econet/dts/
+          printf '\ndefine Device/dlink_dsl-g2452ge\n  $(Device/dsa-migration)\n  DEVICE_VENDOR := D-Link\n  DEVICE_MODEL := DSL-G2452GE\n  DEVICE_DTS := en751627_dlink_dsl-g2452ge\n  IMAGES := sysupgrade.bin\n  IMAGE/sysupgrade.bin := sysupgrade-tar | append-metadata\n  DEVICE_PACKAGES := kmod-mt7603 kmod-mt7615e kmod-mt7663-firmware-ap kmod-usb-storage kmod-fs-vfat\nendef\nTARGET_DEVICES += dlink_dsl-g2452ge\n' >> target/linux/econet/image/en751627.mk
 
-          # Add D-Link device with explicit DEVICE_DTS so the build system can
-          # locate en751627_dlink_dsl-g2452ge.dts.
-          printf '\ndefine Device/dlink_dsl-g2452ge\n  $(Device/dsa-migration)\n  DEVICE_VENDOR := D-Link\n  DEVICE_MODEL := DSL-G2452GE\n  DEVICE_DTS := en751627_dlink_dsl-g2452ge\n  DEVICE_PACKAGES := kmod-mt7603 kmod-mt7615e kmod-mt7663-firmware-ap kmod-usb-storage kmod-fs-vfat\nendef\nTARGET_DEVICES += dlink_dsl-g2452ge\n' >> target/linux/econet/image/en751627.mk
-
-          printf 'CONFIG_TARGET_econet=y\nCONFIG_TARGET_econet_en751627=y\nCONFIG_TARGET_econet_en751627_DEVICE_dlink_dsl-g2452ge=y\nCONFIG_TARGET_econet_en751627_DEVICE_tplink_archer-vx1800v=n\nCONFIG_TARGET_ROOTFS_INITRAMFS=y\n' > .config
+          printf 'CONFIG_TARGET_econet=y\nCONFIG_TARGET_econet_en751627=y\nCONFIG_TARGET_econet_en751627_DEVICE_dlink_dsl-g2452ge=y\nCONFIG_TARGET_econet_en751627_DEVICE_tplink_archer-vx1800v=n\nCONFIG_TARGET_ROOTFS_INITRAMFS=y\nCONFIG_TARGET_ROOTFS_SQUASHFS=y\n' > .config
           make defconfig
 
           echo "=== Device selection in .config ==="
           grep 'DEVICE_dlink' .config || echo "dlink not in config"
           grep 'DEVICE_tplink' .config || echo "tplink not in config"
+          grep 'ROOTFS_SQUASHFS' .config || echo "squashfs not enabled"
+          grep 'ROOTFS_INITRAMFS' .config || echo "initramfs not enabled"
 
-          # ---- Fetch upstream econet_eth driver ----------------------------
           DRV_DIR="target/linux/econet/files/drivers/net/ethernet/econet"
           mkdir -p "$DRV_DIR"
           git clone --depth 1 https://github.com/cjdelisle/econet_eth.git /tmp/econet_eth
           cp /tmp/econet_eth/*.c /tmp/econet_eth/*.h "$DRV_DIR/" 2>/dev/null || true
-
           if [ ! -f "$DRV_DIR/Kconfig" ]; then
             cat > "$DRV_DIR/Kconfig" << 'EOF'
           # SPDX-License-Identifier: GPL-2.0-only
           config NET_VENDOR_ECONET
           	bool "EcoNet devices"
           	depends on ECONET || COMPILE_TEST
-          	help
-          	  If you have an EcoNet SoC with ethernet, say Y.
 
           if NET_VENDOR_ECONET
 
@@ -61,16 +55,12 @@ jobs:
           	tristate "EcoNet SoC Gigabit Ethernet support"
           	depends on NET_DSA || !NET_DSA
           	select PAGE_POOL
-          	help
-          	  This driver supports the gigabit ethernet MAC in the
-          	  EcoNet EN751221 SoC.
 
           endif #NET_VENDOR_ECONET
           EOF
           fi
           if [ ! -f "$DRV_DIR/Makefile" ]; then
             cat > "$DRV_DIR/Makefile" << 'EOF'
-          # SPDX-License-Identifier: GPL-2.0-only
           obj-$(CONFIG_NET_ECONET) += econet-eth.o
           econet-eth-y := econet_eth.o econet_eth_debug.o econet_qdma.o econet_port.o
           EOF
@@ -81,7 +71,6 @@ jobs:
           ETH_PORT_FILE=$(find . -type f -name "econet_port.c" 2>/dev/null | head -n 1)
           if [ -z "$ETH_PORT_FILE" ]; then
             echo "ERROR: econet_port.c not found after prepare"
-            find build_dir -name "*econet*" 2>/dev/null | head -40 || true
             exit 1
           fi
           echo "Found econet driver at: $(dirname "$ETH_PORT_FILE")"
@@ -112,32 +101,30 @@ jobs:
           git apply ../0001-*.patch
 
           KDIR=$(find target/linux/econet -maxdepth 1 -type d -name "patches-*" | sort -V | tail -n 1)
-          # 0004 (WDT reboot) NOT copied into $KDIR — applied post-prepare.
 
           cp ../en751627_dlink_dsl-g2452ge.dts target/linux/econet/dts/
-          printf '\ndefine Device/dlink_dsl-g2452ge\n  $(Device/dsa-migration)\n  DEVICE_VENDOR := D-Link\n  DEVICE_MODEL := DSL-G2452GE\n  DEVICE_DTS := en751627_dlink_dsl-g2452ge\n  DEVICE_PACKAGES := kmod-mt7603 kmod-mt7615e kmod-mt7663-firmware-ap kmod-usb-storage kmod-fs-vfat\nendef\nTARGET_DEVICES += dlink_dsl-g2452ge\n' >> target/linux/econet/image/en751627.mk
+          printf '\ndefine Device/dlink_dsl-g2452ge\n  $(Device/dsa-migration)\n  DEVICE_VENDOR := D-Link\n  DEVICE_MODEL := DSL-G2452GE\n  DEVICE_DTS := en751627_dlink_dsl-g2452ge\n  IMAGES := sysupgrade.bin\n  IMAGE/sysupgrade.bin := sysupgrade-tar | append-metadata\n  DEVICE_PACKAGES := kmod-mt7603 kmod-mt7615e kmod-mt7663-firmware-ap kmod-usb-storage kmod-fs-vfat\nendef\nTARGET_DEVICES += dlink_dsl-g2452ge\n' >> target/linux/econet/image/en751627.mk
 
           ./scripts/feeds update -a && ./scripts/feeds install -a
-          printf 'CONFIG_TARGET_econet=y\nCONFIG_TARGET_econet_en751627=y\nCONFIG_TARGET_econet_en751627_DEVICE_dlink_dsl-g2452ge=y\nCONFIG_TARGET_econet_en751627_DEVICE_tplink_archer-vx1800v=n\nCONFIG_TARGET_ROOTFS_INITRAMFS=y\nCONFIG_PACKAGE_luci=y\nCONFIG_PACKAGE_kmod-mt7603=y\nCONFIG_PACKAGE_kmod-mt7615e=y\nCONFIG_PACKAGE_kmod-mt7663-firmware-ap=y\nCONFIG_PACKAGE_kmod-usb-storage=y\nCONFIG_PACKAGE_kmod-fs-vfat=y\n' > .config
+          printf 'CONFIG_TARGET_econet=y\nCONFIG_TARGET_econet_en751627=y\nCONFIG_TARGET_econet_en751627_DEVICE_dlink_dsl-g2452ge=y\nCONFIG_TARGET_econet_en751627_DEVICE_tplink_archer-vx1800v=n\nCONFIG_TARGET_ROOTFS_INITRAMFS=y\nCONFIG_TARGET_ROOTFS_SQUASHFS=y\nCONFIG_PACKAGE_luci=y\nCONFIG_PACKAGE_kmod-mt7603=y\nCONFIG_PACKAGE_kmod-mt7615e=y\nCONFIG_PACKAGE_kmod-mt7663-firmware-ap=y\nCONFIG_PACKAGE_kmod-usb-storage=y\nCONFIG_PACKAGE_kmod-fs-vfat=y\n' > .config
           make defconfig
 
           echo "=== Device selection in .config ==="
           grep 'DEVICE_dlink' .config || echo "dlink not in config"
           grep 'DEVICE_tplink' .config || echo "tplink not in config"
+          grep 'ROOTFS_SQUASHFS' .config || echo "squashfs not enabled"
+          grep 'ROOTFS_INITRAMFS' .config || echo "initramfs not enabled"
 
           DRV_DIR="target/linux/econet/files/drivers/net/ethernet/econet"
           mkdir -p "$DRV_DIR"
           git clone --depth 1 https://github.com/cjdelisle/econet_eth.git /tmp/econet_eth
           cp /tmp/econet_eth/*.c /tmp/econet_eth/*.h "$DRV_DIR/" 2>/dev/null || true
-
           if [ ! -f "$DRV_DIR/Kconfig" ]; then
             cat > "$DRV_DIR/Kconfig" << 'EOF'
           # SPDX-License-Identifier: GPL-2.0-only
           config NET_VENDOR_ECONET
           	bool "EcoNet devices"
           	depends on ECONET || COMPILE_TEST
-          	help
-          	  If you have an EcoNet SoC with ethernet, say Y.
 
           if NET_VENDOR_ECONET
 
@@ -145,16 +132,12 @@ jobs:
           	tristate "EcoNet SoC Gigabit Ethernet support"
           	depends on NET_DSA || !NET_DSA
           	select PAGE_POOL
-          	help
-          	  This driver supports the gigabit ethernet MAC in the
-          	  EcoNet EN751221 SoC.
 
           endif #NET_VENDOR_ECONET
           EOF
           fi
           if [ ! -f "$DRV_DIR/Makefile" ]; then
             cat > "$DRV_DIR/Makefile" << 'EOF'
-          # SPDX-License-Identifier: GPL-2.0-only
           obj-$(CONFIG_NET_ECONET) += econet-eth.o
           econet-eth-y := econet_eth.o econet_eth_debug.o econet_qdma.o econet_port.o
           EOF
@@ -162,30 +145,24 @@ jobs:
 
           make target/linux/prepare -j$(nproc)
 
-          # ---- WDT5 reboot fix (post-prepare, avoids patch-100 clash) ----
           cat > /tmp/fix_wdt.py << 'PYEOF'
           #!/usr/bin/env python3
           import glob, re, sys
-
           candidates = glob.glob('build_dir/target-*/linux-econet*/linux-*/arch/mips/econet/init.c')
           if not candidates:
               print("FATAL: arch/mips/econet/init.c not found in build_dir")
               sys.exit(1)
           init_file = candidates[0]
           print(f"[WDT] Patching: {init_file}")
-
           with open(init_file, 'r') as f:
               src = f.read()
-
           if 'CR_TIMER5_LDV' in src:
               print("[WDT] Already patched, nothing to do.")
               sys.exit(0)
-
           m = re.search(r'(^#define\s+RESET\b[^\n]*\n)', src, re.MULTILINE)
           if not m:
               print("FATAL: Could not find '#define RESET' line in init.c")
               sys.exit(1)
-
           extra = (
               '#define CR_AHB_SSR\t\t((void __iomem *)CKSEG1ADDR(0x1fb00074))\n'
               '#define EN751221_REG_BUS\t((void __iomem *)CKSEG1ADDR(0x1fb00284))\n'
@@ -193,7 +170,6 @@ jobs:
               '#define CR_TIMER5_LDV\t\t((void __iomem *)CKSEG1ADDR(0x1fbf012c))\n'
           )
           src = src[:m.end()] + extra + src[m.end():]
-
           fn = re.search(
               r'(static\s+void\s+hw_reset\s*\([^)]*\)\s*\n?\{)(.*?)(\n\})',
               src, re.DOTALL
@@ -201,12 +177,10 @@ jobs:
           if not fn:
               print("FATAL: Could not locate hw_reset() in init.c")
               sys.exit(1)
-
           body = fn.group(2)
           if 'iowrite32(RESET, CR_AHB_RSTCR)' not in body:
               print("FATAL: hw_reset() body does not contain 'iowrite32(RESET, CR_AHB_RSTCR)'")
               sys.exit(1)
-
           decls = (
               '\n\tu32 bus_mhz = (ioread32(EN751221_REG_BUS) >> 12) & 0x3ff;'
               '\n\tu32 ldv = bus_mhz ? (bus_mhz * 500U * 100U) : 0x00800000U;'
@@ -220,7 +194,6 @@ jobs:
               '\n\tval = ioread32(CR_AHB_SSR);'
               '\n\tiowrite32(val & ~BIT(2), CR_AHB_SSR);'
           )
-
           new_body = decls + body
           new_body = new_body.replace(
               'iowrite32(RESET, CR_AHB_RSTCR);',
@@ -228,12 +201,10 @@ jobs:
               1,
           )
           src = src[:fn.start(2)] + new_body + src[fn.end(2):]
-
           with open(init_file, 'w') as f:
               f.write(src)
           print("[WDT] Successfully patched init.c")
           PYEOF
-
           python3 /tmp/fix_wdt.py
 
           make -j$(nproc) || make target/linux/compile -j1 V=s
