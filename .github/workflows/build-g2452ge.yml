@@ -54,7 +54,32 @@ jobs:
           git apply ../0001-*.patch
 
           cp ../en751627_dlink_dsl-g2452ge.dts target/linux/econet/dts/
-          printf '\ndefine Device/dlink_dsl-g2452ge\n  $(Device/dsa-migration)\n  DEVICE_VENDOR := D-Link\n  DEVICE_MODEL := DSL-G2452GE\n  DEVICE_DTS := en751627_dlink_dsl-g2452ge\n  SUPPORTED_DEVICES += dlink,dsl-g2452ge\n  IMAGES := sysupgrade.bin rootfs.squashfs\n  IMAGE/sysupgrade.bin := sysupgrade-tar | append-metadata\n  IMAGE/rootfs.squashfs := squashfs\n  DEVICE_PACKAGES := kmod-mt7603 kmod-mt7615e kmod-mt7663-firmware-ap kmod-usb-storage kmod-fs-vfat\nendef\nTARGET_DEVICES += dlink_dsl-g2452ge\n' >> target/linux/econet/image/en751627.mk
+          cat >> target/linux/econet/image/en751627.mk << 'EOF'
+
+define Build/squashfs
+	if [ -f "$(KDIR)/root.squashfs" ]; then \
+		cp "$(KDIR)/root.squashfs" "$@"; \
+	elif [ -f "$(BIN_DIR)/$(ROOTFS/$(1)/$(DEVICE_IMG_PREFIX)-rootfs.squashfs)" ]; then \
+		cp "$(BIN_DIR)/$(ROOTFS/$(1)/$(DEVICE_IMG_PREFIX)-rootfs.squashfs)" "$@"; \
+	else \
+		echo "ERROR: root.squashfs not found for $(1)" >&2; \
+		exit 1; \
+	fi
+endef
+
+define Device/dlink_dsl-g2452ge
+  $(Device/dsa-migration)
+  DEVICE_VENDOR := D-Link
+  DEVICE_MODEL := DSL-G2452GE
+  DEVICE_DTS := en751627_dlink_dsl-g2452ge
+  SUPPORTED_DEVICES += dlink,dsl-g2452ge
+  IMAGES := sysupgrade.bin rootfs.squashfs
+  IMAGE/sysupgrade.bin := sysupgrade-tar | append-metadata
+  IMAGE/rootfs.squashfs := squashfs
+  DEVICE_PACKAGES := kmod-mt7603 kmod-mt7615e kmod-mt7663-firmware-ap kmod-usb-storage kmod-fs-vfat
+endef
+TARGET_DEVICES += dlink_dsl-g2452ge
+EOF
 
           echo "=== Checking IMAGE/* recipes against Build/* definitions ==="
           python3 - << 'PYEOF'
@@ -208,7 +233,32 @@ jobs:
           git apply ../0001-*.patch
 
           cp ../en751627_dlink_dsl-g2452ge.dts target/linux/econet/dts/
-          printf '\ndefine Device/dlink_dsl-g2452ge\n  $(Device/dsa-migration)\n  DEVICE_VENDOR := D-Link\n  DEVICE_MODEL := DSL-G2452GE\n  DEVICE_DTS := en751627_dlink_dsl-g2452ge\n  SUPPORTED_DEVICES += dlink,dsl-g2452ge\n  IMAGES := sysupgrade.bin rootfs.squashfs\n  IMAGE/sysupgrade.bin := sysupgrade-tar | append-metadata\n  IMAGE/rootfs.squashfs := squashfs\n  DEVICE_PACKAGES := kmod-mt7603 kmod-mt7615e kmod-mt7663-firmware-ap kmod-usb-storage kmod-fs-vfat\nendef\nTARGET_DEVICES += dlink_dsl-g2452ge\n' >> target/linux/econet/image/en751627.mk
+          cat >> target/linux/econet/image/en751627.mk << 'EOF'
+
+define Build/squashfs
+	if [ -f "$(KDIR)/root.squashfs" ]; then \
+		cp "$(KDIR)/root.squashfs" "$@"; \
+	elif [ -f "$(BIN_DIR)/$(ROOTFS/$(1)/$(DEVICE_IMG_PREFIX)-rootfs.squashfs)" ]; then \
+		cp "$(BIN_DIR)/$(ROOTFS/$(1)/$(DEVICE_IMG_PREFIX)-rootfs.squashfs)" "$@"; \
+	else \
+		echo "ERROR: root.squashfs not found for $(1)" >&2; \
+		exit 1; \
+	fi
+endef
+
+define Device/dlink_dsl-g2452ge
+  $(Device/dsa-migration)
+  DEVICE_VENDOR := D-Link
+  DEVICE_MODEL := DSL-G2452GE
+  DEVICE_DTS := en751627_dlink_dsl-g2452ge
+  SUPPORTED_DEVICES += dlink,dsl-g2452ge
+  IMAGES := sysupgrade.bin rootfs.squashfs
+  IMAGE/sysupgrade.bin := sysupgrade-tar | append-metadata
+  IMAGE/rootfs.squashfs := squashfs
+  DEVICE_PACKAGES := kmod-mt7603 kmod-mt7615e kmod-mt7663-firmware-ap kmod-usb-storage kmod-fs-vfat
+endef
+TARGET_DEVICES += dlink_dsl-g2452ge
+EOF
 
           ./scripts/feeds update -a && ./scripts/feeds install -a
           printf 'CONFIG_TARGET_econet=y\nCONFIG_TARGET_econet_en751627=y\nCONFIG_TARGET_econet_en751627_DEVICE_dlink_dsl-g2452ge=y\nCONFIG_TARGET_econet_en751627_DEVICE_tplink_archer-vx1800v=n\nCONFIG_TARGET_ROOTFS_INITRAMFS=y\nCONFIG_TARGET_ROOTFS_SQUASHFS=y\nCONFIG_DEVEL=y\nCONFIG_CCACHE=y\nCONFIG_PACKAGE_luci=y\nCONFIG_PACKAGE_kmod-mt7603=y\nCONFIG_PACKAGE_kmod-mt7615e=y\nCONFIG_PACKAGE_kmod-mt7663-firmware-ap=y\nCONFIG_PACKAGE_kmod-usb-storage=y\nCONFIG_PACKAGE_kmod-fs-vfat=y\n' > .config
