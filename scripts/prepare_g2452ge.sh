@@ -1,9 +1,27 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-cp en751627_dlink_dsl-g2452ge.dts openwrt/target/linux/econet/dts/
+REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+OW_DIR="$REPO_ROOT/openwrt"
 
-cat >> openwrt/target/linux/econet/image/en751627.mk << 'EOF'
+PATCH_FILE=""
+for candidate in "$REPO_ROOT"/0001-*.patch "$REPO_ROOT"/patches/0001-*.patch "$REPO_ROOT"/*.patch "$REPO_ROOT"/patches/*.patch; do
+  if [ -f "$candidate" ]; then
+    PATCH_FILE="$candidate"
+    break
+  fi
+done
+
+if [ -n "$PATCH_FILE" ]; then
+  echo "Applying patch: $PATCH_FILE"
+  git -C "$OW_DIR" apply "$PATCH_FILE"
+else
+  echo "No *.patch file found in repo root or patches/; continuing."
+fi
+
+cp "$REPO_ROOT/en751627_dlink_dsl-g2452ge.dts" "$OW_DIR/target/linux/econet/dts/"
+
+cat >> "$OW_DIR/target/linux/econet/image/en751627.mk" << 'EOF'
 
 define Build/squashfs
 	cp $(KDIR)/root.squashfs $@ 2>/dev/null || cp $(BIN_DIR)/$(ROOTFS/squashfs/$(DEVICE_IMG_PREFIX)-rootfs.squashfs) $@
