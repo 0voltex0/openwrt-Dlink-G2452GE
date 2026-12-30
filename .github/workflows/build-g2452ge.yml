@@ -172,7 +172,7 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: openwrt/.ccache
-          key: ccache-${{ runner.os }}-${{ hashFiles('0001-*.patch', '.github/workflows/**') }}
+          key: ccache-${{ runner.os }}-${{ hashFiles('0001-*.patch', '2rdh_header.bin', '.github/workflows/**') }}
           restore-keys: |
             ccache-${{ runner.os }}-
 
@@ -322,7 +322,6 @@ jobs:
           OUT_DIR="bin/targets/econet/en751627"
           SYSUPGRADE="$OUT_DIR/openwrt-econet-en751627-dlink_dsl-g2452ge-squashfs-sysupgrade.bin"
           INITRAMFS="$OUT_DIR/openwrt-econet-en751627-dlink_dsl-g2452ge-initramfs-kernel.bin"
-          WRAPPED_OUT="$OUT_DIR/openwrt-econet-en751627-dlink_dsl-g2452ge-tclinux-2rdh.bin"
 
           echo "=== Built images ==="
           ls -la "$OUT_DIR/" || true
@@ -336,9 +335,10 @@ jobs:
 
           HDR_SRC=""
           for candidate in \
+            "$WORKSPACE_DIR/2rdh_header.bin" \
+            "$WORKSPACE_DIR/files/2rdh_header.bin" \
             "$WORKSPACE_DIR/files/mtd2_kernel.bin" \
-            "$WORKSPACE_DIR/mtd2_kernel.bin" \
-            "$WORKSPACE_DIR/dump/mtd2_kernel.bin"
+            "$WORKSPACE_DIR/mtd2_kernel.bin"
           do
             if [ -f "$candidate" ]; then
               HDR_SRC="$candidate"
@@ -347,22 +347,29 @@ jobs:
           done
 
           if [ -n "$HDR_SRC" ]; then
-            echo "=== Packaging 2RDH + JAMCRC image from $HDR_SRC ==="
-            rm -rf /tmp/tclinux_pkg && mkdir -p /tmp/tclinux_pkg
-            tar -xf "$SYSUPGRADE" -C /tmp/tclinux_pkg --wildcards "*/kernel"
-            KERN_BIN=$(find /tmp/tclinux_pkg -type f -name "kernel" | head -n 1)
-            if [ -z "$KERN_BIN" ]; then
-              echo "ERROR: Could not extract kernel from $SYSUPGRADE"
+            echo "=== Updating sysupgrade kernel with 2RDH + JAMCRC header from $HDR_SRC ==="
+            rm -rf /tmp/sysupg_fix && mkdir -p /tmp/sysupg_fix/repack
+            tar -xf "$SYSUPGRADE" -C /tmp/sysupg_fix
+
+            KERN_FILE=$(find /tmp/sysupg_fix -mindepth 2 -maxdepth 2 -type f -name "kernel" | head -n 1)
+            PKG_DIR=$(dirname "$KERN_FILE")
+            PKG_NAME=$(basename "$PKG_DIR")
+            if [ -z "$KERN_FILE" ]; then
+              echo "ERROR: Could not find kernel inside $SYSUPGRADE"
               exit 1
             fi
-            python3 - "$KERN_BIN" "$HDR_SRC" "$WRAPPED_OUT" << 'PYEOF'
+
+            python3 - "$KERN_FILE" "$HDR_SRC" << 'PYEOF'
             import lzma, struct, sys, zlib
             from pathlib import Path
 
-            raw = Path(sys.argv[1]).read_bytes()
-            hdr = bytearray(Path(sys.argv[2]).read_bytes()[:256])
+            kern_path = Path(sys.argv[1])
+            hdr_path = Path(sys.argv[2])
+
+            raw = kern_path.read_bytes()
+            hdr = bytearray(hdr_path.read_bytes()[:256])
             if len(hdr) != 256:
-                raise RuntimeError("Donor header must be at least 256 bytes")
+                raise RuntimeError("Header source must be at least 256 bytes")
 
             if len(raw) >= 14 and raw[0] == 0x5D:
                 payload = raw
@@ -375,7 +382,7 @@ jobs:
             total = 256 + klen + rlen
             max_size = 0x1900000  # 25 MiB (mtd2)
             if total > max_size:
-                raise RuntimeError(f"Wrapped size {total} exceeds mtd2 limit {max_size}")
+                raise RuntimeError(f"Wrapped kernel size {total} exceeds mtd2 limit {max_size}")
 
             crc = (zlib.crc32(payload) ^ 0xFFFFFFFF) & 0xFFFFFFFF
             hdr[0x08:0x0C] = struct.pack(">I", total)
@@ -383,12 +390,15 @@ jobs:
             hdr[0x50:0x54] = struct.pack(">I", klen)
             hdr[0x54:0x58] = struct.pack(">I", rlen)
 
-            out = bytes(hdr) + payload
-            Path(sys.argv[3]).write_bytes(out)
-            print(f"Wrote {sys.argv[3]} ({len(out)} bytes, klen={klen}, crc={crc:#010x})")
+            kern_path.write_bytes(bytes(hdr) + payload)
+            print(f"Updated kernel ({256 + klen} bytes, klen={klen}, crc={crc:#010x})")
             PYEOF
+
+            tar -cf /tmp/sysupg_fix/repack/sysupgrade.tar -C /tmp/sysupg_fix "$PKG_NAME"
+            mv /tmp/sysupg_fix/repack/sysupgrade.tar "$SYSUPGRADE"
+            ls -lh "$SYSUPGRADE"
           else
-            echo "No mtd2_kernel.bin header found in repo; skipping 2RDH packaging."
+            echo "No 2rdh_header.bin or mtd2_kernel.bin found in repo; leaving sysupgrade untouched."
           fi
 
           echo "=== ccache statistics ==="
@@ -399,7 +409,7 @@ jobs:
         if: always()
         with:
           path: openwrt/.ccache
-          key: ccache-${{ runner.os }}-${{ hashFiles('0001-*.patch', '.github/workflows/**') }}-${{ github.run_id }}
+          key: ccache-${{ runner.os }}-${{ hashFiles('0001-*.patch', '2rdh_header.bin', '.github/workflows/**') }}-${{ github.run_id }}
 
       - name: Save download cache
         uses: actions/cache/save@v4
@@ -415,8 +425,7 @@ jobs:
             find "$OUT_DIR" -mindepth 1 ! \( \
               -name "openwrt-econet-en751627-dlink_dsl-g2452ge-squashfs-sysupgrade.bin" -o \
               -name "openwrt-econet-en751627-dlink_dsl-g2452ge-initramfs-kernel.bin" -o \
-              -name "openwrt-econet-en751627-dlink_dsl-g2452ge-squashfs-rootfs.squashfs" -o \
-              -name "openwrt-econet-en751627-dlink_dsl-g2452ge-tclinux-2rdh.bin" \
+              -name "openwrt-econet-en751627-dlink_dsl-g2452ge-squashfs-rootfs.squashfs" \
             \) -exec rm -rf {} +
             ls -la "$OUT_DIR"
           fi
@@ -429,7 +438,6 @@ jobs:
             openwrt/bin/targets/econet/en751627/openwrt-econet-en751627-dlink_dsl-g2452ge-squashfs-sysupgrade.bin
             openwrt/bin/targets/econet/en751627/openwrt-econet-en751627-dlink_dsl-g2452ge-initramfs-kernel.bin
             openwrt/bin/targets/econet/en751627/openwrt-econet-en751627-dlink_dsl-g2452ge-squashfs-rootfs.squashfs
-            openwrt/bin/targets/econet/en751627/openwrt-econet-en751627-dlink_dsl-g2452ge-tclinux-2rdh.bin
 
       - name: Validate release tag
         if: github.event_name == 'push' || inputs.create_release
@@ -448,8 +456,7 @@ jobs:
           for f in \
             "openwrt/bin/targets/econet/en751627/openwrt-econet-en751627-dlink_dsl-g2452ge-squashfs-sysupgrade.bin" \
             "openwrt/bin/targets/econet/en751627/openwrt-econet-en751627-dlink_dsl-g2452ge-initramfs-kernel.bin" \
-            "openwrt/bin/targets/econet/en751627/openwrt-econet-en751627-dlink_dsl-g2452ge-squashfs-rootfs.squashfs" \
-            "openwrt/bin/targets/econet/en751627/openwrt-econet-en751627-dlink_dsl-g2452ge-tclinux-2rdh.bin"
+            "openwrt/bin/targets/econet/en751627/openwrt-econet-en751627-dlink_dsl-g2452ge-squashfs-rootfs.squashfs"
           do
             if [ -f "$f" ]; then
               FILES="${FILES}${f}"$'\n'
