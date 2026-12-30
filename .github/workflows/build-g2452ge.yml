@@ -60,33 +60,33 @@ jobs:
 
           echo "=== Checking IMAGE/* recipes against Build/* definitions ==="
           python3 - << 'PYEOF'
-          import glob, re, sys
+import glob, re, sys
 
-          mk_files = glob.glob('target/linux/econet/image/*.mk') + glob.glob('target/linux/econet/image/Makefile') + glob.glob('include/image*.mk')
-          content = ""
-          for p in mk_files:
-              try:
-                  with open(p, 'r', errors='ignore') as f:
-                      content += "\n" + f.read()
-              except OSError:
-                  pass
+mk_files = glob.glob('target/linux/econet/image/*.mk') + glob.glob('target/linux/econet/image/Makefile') + glob.glob('include/image*.mk')
+content = ""
+for p in mk_files:
+    try:
+        with open(p, 'r', errors='ignore') as f:
+            content += "\n" + f.read()
+    except OSError:
+        pass
 
-          defined_builds = set(re.findall(r'^\s*define\s+Build/([A-Za-z0-9_.-]+)', content, re.MULTILINE))
-          device_block = re.search(r'define\s+Device/dlink_dsl-g2452ge(.*?)endef', content, re.DOTALL)
-          if not device_block:
-              print("ERROR: Device/dlink_dsl-g2452ge not found")
-              sys.exit(1)
+defined_builds = set(re.findall(r'^\s*define\s+Build/([A-Za-z0-9_.-]+)', content, re.MULTILINE))
+device_block = re.search(r'define\s+Device/dlink_dsl-g2452ge(.*?)endef', content, re.DOTALL)
+if not device_block:
+    print("ERROR: Device/dlink_dsl-g2452ge not found")
+    sys.exit(1)
 
-          image_lines = re.findall(r'^\s*IMAGE/[^\s:=]+\s*:=\s*(.+)$', device_block.group(1), re.MULTILINE)
-          for expr in image_lines:
-              parts = [t.strip() for t in expr.split('|')]
-              for token in parts:
-                  if re.fullmatch(r'[a-z0-9_-]+', token):
-                      if token not in defined_builds and token not in {'squashfs', 'initramfs', 'sysupgrade-tar', 'append-metadata', 'pad-to'}:
-                          print(f"ERROR: Recipe '{token}' in '{expr}' has no 'define Build/{token}' in econet/include image rules!")
-                          sys.exit(1)
-          print("Image recipe check passed.")
-          PYEOF
+image_lines = re.findall(r'^\s*IMAGE/[^\s:=]+\s*:=\s*(.+)$', device_block.group(1), re.MULTILINE)
+for expr in image_lines:
+    parts = [t.strip() for t in expr.split('|')]
+    for token in parts:
+        if re.fullmatch(r'[a-z0-9_-]+', token):
+            if token not in defined_builds and token not in {'squashfs', 'initramfs', 'sysupgrade-tar', 'append-metadata', 'pad-to'}:
+                print(f"ERROR: Recipe '{token}' in '{expr}' has no 'define Build/{token}' in econet/include image rules!")
+                sys.exit(1)
+print("Image recipe check passed.")
+PYEOF
 
           printf 'CONFIG_TARGET_econet=y\nCONFIG_TARGET_econet_en751627=y\nCONFIG_TARGET_econet_en751627_DEVICE_dlink_dsl-g2452ge=y\nCONFIG_TARGET_econet_en751627_DEVICE_tplink_archer-vx1800v=n\nCONFIG_TARGET_ROOTFS_INITRAMFS=y\nCONFIG_TARGET_ROOTFS_SQUASHFS=y\n' > .config
           make defconfig
@@ -110,26 +110,26 @@ jobs:
 
           if [ ! -f "$DRV_DIR/Kconfig" ]; then
             cat > "$DRV_DIR/Kconfig" << 'EOF'
-          # SPDX-License-Identifier: GPL-2.0-only
-          config NET_VENDOR_ECONET
-          	bool "EcoNet devices"
-          	depends on ECONET || COMPILE_TEST
+# SPDX-License-Identifier: GPL-2.0-only
+config NET_VENDOR_ECONET
+	bool "EcoNet devices"
+	depends on ECONET || COMPILE_TEST
 
-          if NET_VENDOR_ECONET
+if NET_VENDOR_ECONET
 
-          config NET_ECONET
-          	tristate "EcoNet SoC Gigabit Ethernet support"
-          	depends on NET_DSA || !NET_DSA
-          	select PAGE_POOL
+config NET_ECONET
+	tristate "EcoNet SoC Gigabit Ethernet support"
+	depends on NET_DSA || !NET_DSA
+	select PAGE_POOL
 
-          endif #NET_VENDOR_ECONET
-          EOF
+endif #NET_VENDOR_ECONET
+EOF
           fi
           if [ ! -f "$DRV_DIR/Makefile" ]; then
             cat > "$DRV_DIR/Makefile" << 'EOF'
-          obj-$(CONFIG_NET_ECONET) += econet-eth.o
-          econet-eth-y := econet_eth.o econet_eth_debug.o econet_qdma.o econet_port.o
-          EOF
+obj-$(CONFIG_NET_ECONET) += econet-eth.o
+econet-eth-y := econet_eth.o econet_eth_debug.o econet_qdma.o econet_port.o
+EOF
           fi
 
           make target/linux/prepare -j$(nproc) V=s
@@ -239,90 +239,90 @@ jobs:
           cp /tmp/econet_eth/*.c /tmp/econet_eth/*.h "$DRV_DIR/" 2>/dev/null || true
           if [ ! -f "$DRV_DIR/Kconfig" ]; then
             cat > "$DRV_DIR/Kconfig" << 'EOF'
-          # SPDX-License-Identifier: GPL-2.0-only
-          config NET_VENDOR_ECONET
-          	bool "EcoNet devices"
-          	depends on ECONET || COMPILE_TEST
+# SPDX-License-Identifier: GPL-2.0-only
+config NET_VENDOR_ECONET
+	bool "EcoNet devices"
+	depends on ECONET || COMPILE_TEST
 
-          if NET_VENDOR_ECONET
+if NET_VENDOR_ECONET
 
-          config NET_ECONET
-          	tristate "EcoNet SoC Gigabit Ethernet support"
-          	depends on NET_DSA || !NET_DSA
-          	select PAGE_POOL
+config NET_ECONET
+	tristate "EcoNet SoC Gigabit Ethernet support"
+	depends on NET_DSA || !NET_DSA
+	select PAGE_POOL
 
-          endif #NET_VENDOR_ECONET
-          EOF
+endif #NET_VENDOR_ECONET
+EOF
           fi
           if [ ! -f "$DRV_DIR/Makefile" ]; then
             cat > "$DRV_DIR/Makefile" << 'EOF'
-          obj-$(CONFIG_NET_ECONET) += econet-eth.o
-          econet-eth-y := econet_eth.o econet_eth_debug.o econet_qdma.o econet_port.o
-          EOF
+obj-$(CONFIG_NET_ECONET) += econet-eth.o
+econet-eth-y := econet_eth.o econet_eth_debug.o econet_qdma.o econet_port.o
+EOF
           fi
 
           make target/linux/prepare -j$(nproc)
 
           cat > /tmp/fix_wdt.py << 'PYEOF'
-          #!/usr/bin/env python3
-          import glob, re, sys
-          candidates = glob.glob('build_dir/target-*/linux-econet*/linux-*/arch/mips/econet/init.c')
-          if not candidates:
-              print("FATAL: arch/mips/econet/init.c not found in build_dir")
-              sys.exit(1)
-          init_file = candidates[0]
-          print(f"[WDT] Patching: {init_file}")
-          with open(init_file, 'r') as f:
-              src = f.read()
-          if 'CR_TIMER5_LDV' in src:
-              print("[WDT] Already patched, nothing to do.")
-              sys.exit(0)
-          m = re.search(r'(^#define\s+RESET\b[^\n]*\n)', src, re.MULTILINE)
-          if not m:
-              print("FATAL: Could not find '#define RESET' line in init.c")
-              sys.exit(1)
-          extra = (
-              '#define CR_AHB_SSR\t\t((void __iomem *)CKSEG1ADDR(0x1fb00074))\n'
-              '#define EN751221_REG_BUS\t((void __iomem *)CKSEG1ADDR(0x1fb00284))\n'
-              '#define CR_TIMER_CTL\t\t((void __iomem *)CKSEG1ADDR(0x1fbf0100))\n'
-              '#define CR_TIMER5_LDV\t\t((void __iomem *)CKSEG1ADDR(0x1fbf012c))\n'
-          )
-          src = src[:m.end()] + extra + src[m.end():]
-          fn = re.search(
-              r'(static\s+void\s+hw_reset\s*\([^)]*\)\s*\n?\{)(.*?)(\n\})',
-              src, re.DOTALL
-          )
-          if not fn:
-              print("FATAL: Could not locate hw_reset() in init.c")
-              sys.exit(1)
-          body = fn.group(2)
-          if 'iowrite32(RESET, CR_AHB_RSTCR)' not in body:
-              print("FATAL: hw_reset() body does not contain 'iowrite32(RESET, CR_AHB_RSTCR)'")
-              sys.exit(1)
-          decls = (
-              '\n\tu32 bus_mhz = (ioread32(EN751221_REG_BUS) >> 12) & 0x3ff;'
-              '\n\tu32 ldv = bus_mhz ? (bus_mhz * 500U * 100U) : 0x00800000U;'
-              '\n\tu32 val;'
-          )
-          wdt_seq = (
-              '\n\n\t/* EN751627 WDT5 fallback reset so "reboot" actually resets the SoC */'
-              '\n\tiowrite32(0, CR_TIMER_CTL);'
-              '\n\tiowrite32(ldv, CR_TIMER5_LDV);'
-              '\n\tiowrite32(BIT(25) | BIT(13) | BIT(5), CR_TIMER_CTL);'
-              '\n\tval = ioread32(CR_AHB_SSR);'
-              '\n\tiowrite32(val & ~BIT(2), CR_AHB_SSR);'
-          )
-          new_body = decls + body
-          new_body = new_body.replace(
-              'iowrite32(RESET, CR_AHB_RSTCR);',
-              'iowrite32(RESET, CR_AHB_RSTCR);' + wdt_seq,
-              1,
-          )
-          src = src[:fn.start(2)] + new_body + src[fn.end(2):]
-          with open(init_file, 'w') as f:
-              f.write(src)
-          print("[WDT] Successfully patched init.c")
-          PYEOF
+#!/usr/bin/env python3
+import glob, re, sys
+candidates = glob.glob('build_dir/target-*/linux-econet*/linux-*/arch/mips/econet/init.c')
+if not candidates:
+    print("FATAL: arch/mips/econet/init.c not found in build_dir")
+    sys.exit(1)
+init_file = candidates[0]
+print(f"[WDT] Patching: {init_file}")
+with open(init_file, 'r') as f:
+    src = f.read()
+if 'CR_TIMER5_LDV' in src:
+    print("[WDT] Already patched, nothing to do.")
+    sys.exit(0)
+m = re.search(r'(^#define\s+RESET\b[^\n]*\n)', src, re.MULTILINE)
+if not m:
+    print("FATAL: Could not find '#define RESET' line in init.c")
+    sys.exit(1)
+extra = (
+    '#define CR_AHB_SSR\t\t((void __iomem *)CKSEG1ADDR(0x1fb00074))\n'
+    '#define EN751221_REG_BUS\t((void __iomem *)CKSEG1ADDR(0x1fb00284))\n'
+    '#define CR_TIMER_CTL\t\t((void __iomem *)CKSEG1ADDR(0x1fbf0100))\n'
+    '#define CR_TIMER5_LDV\t\t((void __iomem *)CKSEG1ADDR(0x1fbf012c))\n'
+)
+src = src[:m.end()] + extra + src[m.end():]
+fn = re.search(
+    r'(static\s+void\s+hw_reset\s*\([^)]*\)\s*\n?\{)(.*?)(\n\})',
+    src, re.DOTALL
+)
+if not fn:
+    print("FATAL: Could not locate hw_reset() in init.c")
+    sys.exit(1)
+body = fn.group(2)
+if 'iowrite32(RESET, CR_AHB_RSTCR)' not in body:
+    print("FATAL: hw_reset() body does not contain 'iowrite32(RESET, CR_AHB_RSTCR)'")
+    sys.exit(1)
+decls = (
+    '\n\tu32 bus_mhz = (ioread32(EN751221_REG_BUS) >> 12) & 0x3ff;'
+    '\n\tu32 ldv = bus_mhz ? (bus_mhz * 500U * 100U) : 0x00800000U;'
+    '\n\tu32 val;'
+)
+wdt_seq = (
+    '\n\n\t/* EN751627 WDT5 fallback reset so "reboot" actually resets the SoC */'
+    '\n\tiowrite32(0, CR_TIMER_CTL);'
+    '\n\tiowrite32(ldv, CR_TIMER5_LDV);'
+    '\n\tiowrite32(BIT(25) | BIT(13) | BIT(5), CR_TIMER_CTL);'
+    '\n\tval = ioread32(CR_AHB_SSR);'
+    '\n\tiowrite32(val & ~BIT(2), CR_AHB_SSR);'
+)
+new_body = decls + body
+new_body = new_body.replace(
+    'iowrite32(RESET, CR_AHB_RSTCR);',
+    'iowrite32(RESET, CR_AHB_RSTCR);' + wdt_seq,
+    1,
+)
+src = src[:fn.start(2)] + new_body + src[fn.end(2):]
+with open(init_file, 'w') as f:
+    f.write(src)
+print("[WDT] Successfully patched init.c")
+PYEOF
           python3 /tmp/fix_wdt.py
 
           make -j$(nproc) || {
@@ -350,32 +350,32 @@ jobs:
             KERN_FILE=$(find /tmp/sysupg_2rdh -mindepth 2 -maxdepth 2 -type f -name "kernel" | head -n 1)
             PKG_NAME=$(basename "$(dirname "$KERN_FILE")")
             python3 - "$KERN_FILE" "$WORKSPACE_DIR/2rdh_header.bin" << 'PYEOF'
-            import lzma, struct, sys, zlib
-            from pathlib import Path
+import lzma, struct, sys, zlib
+from pathlib import Path
 
-            kern = Path(sys.argv[1])
-            hdr = bytearray(Path(sys.argv[2]).read_bytes()[:256])
-            raw = kern.read_bytes()
+kern = Path(sys.argv[1])
+hdr = bytearray(Path(sys.argv[2]).read_bytes()[:256])
+raw = kern.read_bytes()
 
-            if len(raw) >= 14 and raw[0] == 0x5D:
-                payload = raw
-            else:
-                filters = [{"id": lzma.FILTER_LZMA1, "dict_size": 0x800000, "lc": 3, "lp": 0, "pb": 2}]
-                payload = lzma.compress(raw, format=lzma.FORMAT_ALONE, filters=filters)
+if len(raw) >= 14 and raw[0] == 0x5D:
+    payload = raw
+else:
+    filters = [{"id": lzma.FILTER_LZMA1, "dict_size": 0x800000, "lc": 3, "lp": 0, "pb": 2}]
+    payload = lzma.compress(raw, format=lzma.FORMAT_ALONE, filters=filters)
 
-            klen = len(payload)
-            rlen = 0
-            total = 256 + klen + rlen
-            crc = (zlib.crc32(payload) ^ 0xFFFFFFFF) & 0xFFFFFFFF
+klen = len(payload)
+rlen = 0
+total = 256 + klen + rlen
+crc = (zlib.crc32(payload) ^ 0xFFFFFFFF) & 0xFFFFFFFF
 
-            hdr[0x08:0x0C] = struct.pack(">I", total)
-            hdr[0x0C:0x10] = struct.pack(">I", crc)
-            hdr[0x50:0x54] = struct.pack(">I", klen)
-            hdr[0x54:0x58] = struct.pack(">I", rlen)
+hdr[0x08:0x0C] = struct.pack(">I", total)
+hdr[0x0C:0x10] = struct.pack(">I", crc)
+hdr[0x50:0x54] = struct.pack(">I", klen)
+hdr[0x54:0x58] = struct.pack(">I", rlen)
 
-            kern.write_bytes(bytes(hdr) + payload)
-            print(f"Stamped 2RDH kernel: total={total:#x}, klen={klen:#x}, crc={crc:#010x}")
-            PYEOF
+kern.write_bytes(bytes(hdr) + payload)
+print(f"Stamped 2RDH kernel: total={total:#x}, klen={klen:#x}, crc={crc:#010x}")
+PYEOF
             tar -cf /tmp/sysupg_2rdh/repack/sysupgrade.tar -C /tmp/sysupg_2rdh "$PKG_NAME"
             mv /tmp/sysupg_2rdh/repack/sysupgrade.tar "$SYSUPGRADE"
           fi
