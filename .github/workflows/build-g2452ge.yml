@@ -367,7 +367,6 @@ jobs:
               -name "openwrt-econet-en751627-dlink_dsl-g2452ge-squashfs-sysupgrade.bin" -o \
               -name "openwrt-econet-en751627-dlink_dsl-g2452ge-initramfs-kernel.bin" -o \
               -name "openwrt-econet-en751627-dlink_dsl-g2452ge-squashfs-rootfs.squashfs" -o \
-              -name "vmlinux.bin" \
             \) -exec rm -rf {} +
             ls -la "$OUT_DIR"
           fi
@@ -380,7 +379,6 @@ jobs:
             openwrt/bin/targets/econet/en751627/openwrt-econet-en751627-dlink_dsl-g2452ge-squashfs-sysupgrade.bin
             openwrt/bin/targets/econet/en751627/openwrt-econet-en751627-dlink_dsl-g2452ge-initramfs-kernel.bin
             openwrt/bin/targets/econet/en751627/openwrt-econet-en751627-dlink_dsl-g2452ge-squashfs-rootfs.squashfs
-            openwrt/bin/targets/econet/en751627/vmlinux.bin
 
       - name: Validate release tag
         if: github.event_name == 'push' || inputs.create_release
@@ -400,7 +398,6 @@ jobs:
             "openwrt/bin/targets/econet/en751627/openwrt-econet-en751627-dlink_dsl-g2452ge-squashfs-sysupgrade.bin" \
             "openwrt/bin/targets/econet/en751627/openwrt-econet-en751627-dlink_dsl-g2452ge-initramfs-kernel.bin" \
             "openwrt/bin/targets/econet/en751627/openwrt-econet-en751627-dlink_dsl-g2452ge-squashfs-rootfs.squashfs" \
-            "openwrt/bin/targets/econet/en751627/vmlinux.bin"
           do
             if [ -f "$f" ]; then
               FILES="${FILES}${f}"$'\n'
