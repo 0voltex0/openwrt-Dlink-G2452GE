@@ -25,7 +25,7 @@
 
 	chosen {
 		stdout-path = "/serial@1fbf0000:115200";
-		bootargs = "ubi.mtd=openwrt_ubi";
+		bootargs = "ubi.mtd=rootfs";
 	};
 
 	leds {
@@ -115,15 +115,6 @@
 		interrupts = <GIC_SHARED 21 IRQ_TYPE_LEVEL_HIGH>,
 			     <GIC_SHARED 22 IRQ_TYPE_LEVEL_HIGH>;
 
-		resets = <&scu EN7523_FE_RST>,
-			 <&scu EN7523_FE_PDMA_RST>,
-			 <&scu EN7523_FE_QDMA_RST>,
-			 <&scu EN7523_GSW_RST>,
-			 <&scu EN7523_XPON_MAC_RST>,
-			 <&scu EN7523_XPON_PHY_RST>;
-		reset-names = "fe", "qdma0", "qdma1", "gsw",
-			      "xpon-mac", "xpon-phy";
-
 		gmac0: mac@0 {
 			compatible = "econet,eth-mac";
 			reg = <0>;
@@ -149,34 +140,49 @@
 
 		partition@0 {
 			label = "bootloader";
-			reg = <0x0 0x40000>;
+			reg = <0x0000000 0x0040000>;
 			read-only;
 		};
 
 		partition@40000 {
 			label = "romfile";
-			reg = <0x40000 0x40000>;
+			reg = <0x0040000 0x0040000>;
 			read-only;
 		};
 
 		partition@80000 {
+			label = "kernel";
+			reg = <0x0080000 0x03e42b5>;
+		};
+
+		partition@4642b5 {
+			label = "rootfs";
+			reg = <0x04642b5 0x0fb0000>;
+		};
+
+		partition@80000-container {
 			label = "tclinux";
-			reg = <0x80000 0x1900000>;
+			reg = <0x0080000 0x1900000>;
 		};
 
 		partition@1980000 {
+			label = "kernel_slave";
+			reg = <0x1980000 0x03e42b5>;
+		};
+
+		partition@1d642b5 {
+			label = "rootfs_slave";
+			reg = <0x1d642b5 0x0fb0000>;
+		};
+
+		partition@1980000-container {
 			label = "tclinux_slave";
-			reg = <0x1980000 0x400000>;
+			reg = <0x1980000 0x1900000>;
 		};
 
-		partition@1d80000 {
-			label = "openwrt_ubi";
-			reg = <0x1d80000 0x1500000>;
-		};
-
-		partition@3280000 {
+		partition@74c0000 {
 			label = "reservearea";
-			reg = <0x3280000 0x120000>;
+			reg = <0x74c0000 0x0120000>;
 			read-only;
 		};
 	};
