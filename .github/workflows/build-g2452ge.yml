@@ -30,7 +30,9 @@ jobs:
       - uses: actions/checkout@v4
 
       - name: Install check tools
-        run: sudo apt-get update && sudo apt-get install -y build-essential flex bison g++ gawk gettext git libncurses-dev libssl-dev python3-setuptools rsync unzip zlib1g-dev file wget device-tree-compiler ccache
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential flex bison g++ gawk gettext git libncurses-dev libssl-dev python3-setuptools rsync unzip zlib1g-dev file wget device-tree-compiler ccache
 
       - name: Verify patches, image recipes, and DTS
         run: |
@@ -48,13 +50,11 @@ jobs:
           fi
 
           cd openwrt
-          git checkout $(git rev-list -n 1 --before="2026-12-03" HEAD)
+          git checkout "$(git rev-list -n 1 --before='2026-12-03' HEAD)"
           git apply ../0001-*.patch
 
-          KDIR=$(find target/linux/econet -maxdepth 1 -type d -name "patches-*" | sort -V | tail -n 1)
-
           cp ../en751627_dlink_dsl-g2452ge.dts target/linux/econet/dts/
-          printf '\ndefine Build/squashfs\n\tcp $(BIN_DIR)/$(ROOTFS/$(1)/$(DEVICE_IMG_PREFIX)-rootfs.squashfs) $@ 2>/dev/null || cp $(KDIR)/root.squashfs $@\nendef\n\ndefine Device/dlink_dsl-g2452ge\n  $(Device/dsa-migration)\n  DEVICE_VENDOR := D-Link\n  DEVICE_MODEL := DSL-G2452GE\n  DEVICE_DTS := en751627_dlink_dsl-g2452ge\n  SUPPORTED_DEVICES += dlink,dsl-g2452ge\n  IMAGES := sysupgrade.bin rootfs.squashfs\n  IMAGE/sysupgrade.bin := sysupgrade-tar | append-metadata\n  IMAGE/rootfs.squashfs := squashfs\n  DEVICE_PACKAGES := kmod-mt7603 kmod-mt7615e kmod-mt7663-firmware-ap kmod-usb-storage kmod-fs-vfat\nendef\nTARGET_DEVICES += dlink_dsl-g2452ge\n' >> target/linux/econet/image/en751627.mk
+          printf '\ndefine Device/dlink_dsl-g2452ge\n  $(Device/dsa-migration)\n  DEVICE_VENDOR := D-Link\n  DEVICE_MODEL := DSL-G2452GE\n  DEVICE_DTS := en751627_dlink_dsl-g2452ge\n  SUPPORTED_DEVICES += dlink,dsl-g2452ge\n  IMAGES := sysupgrade.bin rootfs.squashfs\n  IMAGE/sysupgrade.bin := sysupgrade-tar | append-metadata\n  IMAGE/rootfs.squashfs := squashfs\n  DEVICE_PACKAGES := kmod-mt7603 kmod-mt7615e kmod-mt7663-firmware-ap kmod-usb-storage kmod-fs-vfat\nendef\nTARGET_DEVICES += dlink_dsl-g2452ge\n' >> target/linux/econet/image/en751627.mk
 
           echo "=== Checking IMAGE/* recipes against Build/* definitions ==="
           python3 - << 'PYEOF'
@@ -130,7 +130,7 @@ jobs:
           EOF
           fi
 
-          make target/linux/prepare -j$(nproc) V=s
+          make target/linux/prepare -j"$(nproc)" V=s
 
           ETH_PORT_FILE=$(find . -type f -name "econet_port.c" 2>/dev/null | head -n 1)
           if [ -z "$ETH_PORT_FILE" ]; then
@@ -158,21 +158,21 @@ jobs:
       - uses: actions/checkout@v4
 
       - name: Install build dependencies
-        run: sudo apt-get update && sudo apt-get install -y build-essential clang flex bison g++ gawk gcc-multilib g++-multilib gettext git libncurses-dev libssl-dev python3-setuptools rsync unzip zlib1g-dev file wget ccache
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential clang flex bison g++ gawk gcc-multilib g++-multilib gettext git libncurses-dev libssl-dev python3-setuptools rsync unzip zlib1g-dev file wget ccache
 
-      # ---- Free up disk space on the runner ----------------------------
       - name: Free disk space
         run: |
           sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc \
             /usr/local/share/boost /usr/share/swift /usr/local/.ghcup
           df -h
 
-      # ---- Restore ccache and dl/ before the build --------------------
       - name: Restore ccache
         uses: actions/cache/restore@v4
         with:
           path: openwrt/.ccache
-          key: ccache-${{ runner.os }}-${{ hashFiles('0001-*.patch', '.github/workflows/build-g2452ge.yml') }}
+          key: ccache-${{ runner.os }}-${{ hashFiles('0001-*.patch', '.github/workflows/**') }}
           restore-keys: |
             ccache-${{ runner.os }}-
 
@@ -187,11 +187,11 @@ jobs:
       - name: Set ccache max size
         run: ccache -M 6G
 
-      # ---- Prepare & compile firmware ---------------------------------
       - name: Prepare & compile firmware
         run: |
           set -e
           REPO="https://github.com"
+          WORKSPACE_DIR="$(pwd)"
 
           if [ -d "openwrt/.git" ]; then
             echo "Reusing existing openwrt repository..."
@@ -204,20 +204,17 @@ jobs:
           fi
 
           cd openwrt
-          git checkout $(git rev-list -n 1 --before="2026-12-03" HEAD)
+          git checkout "$(git rev-list -n 1 --before='2026-12-03' HEAD)"
           git apply ../0001-*.patch
 
-          KDIR=$(find target/linux/econet -maxdepth 1 -type d -name "patches-*" | sort -V | tail -n 1)
-
           cp ../en751627_dlink_dsl-g2452ge.dts target/linux/econet/dts/
-          printf '\ndefine Build/squashfs\n\tcp $(BIN_DIR)/$(ROOTFS/$(1)/$(DEVICE_IMG_PREFIX)-rootfs.squashfs) $@ 2>/dev/null || cp $(KDIR)/root.squashfs $@\nendef\n\ndefine Device/dlink_dsl-g2452ge\n  $(Device/dsa-migration)\n  DEVICE_VENDOR := D-Link\n  DEVICE_MODEL := DSL-G2452GE\n  DEVICE_DTS := en751627_dlink_dsl-g2452ge\n  SUPPORTED_DEVICES += dlink,dsl-g2452ge\n  IMAGES := sysupgrade.bin rootfs.squashfs\n  IMAGE/sysupgrade.bin := sysupgrade-tar | append-metadata\n  IMAGE/rootfs.squashfs := squashfs\n  DEVICE_PACKAGES := kmod-mt7603 kmod-mt7615e kmod-mt7663-firmware-ap kmod-usb-storage kmod-fs-vfat\nendef\nTARGET_DEVICES += dlink_dsl-g2452ge\n' >> target/linux/econet/image/en751627.mk
+          printf '\ndefine Device/dlink_dsl-g2452ge\n  $(Device/dsa-migration)\n  DEVICE_VENDOR := D-Link\n  DEVICE_MODEL := DSL-G2452GE\n  DEVICE_DTS := en751627_dlink_dsl-g2452ge\n  SUPPORTED_DEVICES += dlink,dsl-g2452ge\n  IMAGES := sysupgrade.bin rootfs.squashfs\n  IMAGE/sysupgrade.bin := sysupgrade-tar | append-metadata\n  IMAGE/rootfs.squashfs := squashfs\n  DEVICE_PACKAGES := kmod-mt7603 kmod-mt7615e kmod-mt7663-firmware-ap kmod-usb-storage kmod-fs-vfat\nendef\nTARGET_DEVICES += dlink_dsl-g2452ge\n' >> target/linux/econet/image/en751627.mk
 
           ./scripts/feeds update -a && ./scripts/feeds install -a
           printf 'CONFIG_TARGET_econet=y\nCONFIG_TARGET_econet_en751627=y\nCONFIG_TARGET_econet_en751627_DEVICE_dlink_dsl-g2452ge=y\nCONFIG_TARGET_econet_en751627_DEVICE_tplink_archer-vx1800v=n\nCONFIG_TARGET_ROOTFS_INITRAMFS=y\nCONFIG_TARGET_ROOTFS_SQUASHFS=y\nCONFIG_DEVEL=y\nCONFIG_CCACHE=y\nCONFIG_PACKAGE_luci=y\nCONFIG_PACKAGE_kmod-mt7603=y\nCONFIG_PACKAGE_kmod-mt7615e=y\nCONFIG_PACKAGE_kmod-mt7663-firmware-ap=y\nCONFIG_PACKAGE_kmod-usb-storage=y\nCONFIG_PACKAGE_kmod-fs-vfat=y\n' > .config
           make defconfig
 
-          # Pre-fetch source tarballs into dl/ (populates the download cache)
-          make download -j$(nproc)
+          make download -j"$(nproc)"
 
           DRV_DIR="target/linux/econet/files/drivers/net/ethernet/econet"
           mkdir -p "$DRV_DIR"
@@ -256,7 +253,7 @@ jobs:
           EOF
           fi
 
-          make target/linux/prepare -j$(nproc)
+          make target/linux/prepare -j"$(nproc)"
 
           cat > /tmp/fix_wdt.py << 'PYEOF'
           #!/usr/bin/env python3
@@ -320,38 +317,89 @@ jobs:
           PYEOF
           python3 /tmp/fix_wdt.py
 
-          make -j$(nproc) || {
-            echo "Parallel build failed; running verbose single-threaded build to surface the exact error..."
-            make -j1 V=s || true
-          }
+          make -j"$(nproc)" || make -j1 V=s
+
+          OUT_DIR="bin/targets/econet/en751627"
+          SYSUPGRADE="$OUT_DIR/openwrt-econet-en751627-dlink_dsl-g2452ge-squashfs-sysupgrade.bin"
+          INITRAMFS="$OUT_DIR/openwrt-econet-en751627-dlink_dsl-g2452ge-initramfs-kernel.bin"
+          WRAPPED_OUT="$OUT_DIR/openwrt-econet-en751627-dlink_dsl-g2452ge-tclinux-2rdh.bin"
 
           echo "=== Built images ==="
-          ls -la bin/targets/econet/en751627/ || true
+          ls -la "$OUT_DIR/" || true
 
-          for f in \
-            "bin/targets/econet/en751627/openwrt-econet-en751627-dlink_dsl-g2452ge-squashfs-sysupgrade.bin" \
-            "bin/targets/econet/en751627/openwrt-econet-en751627-dlink_dsl-g2452ge-initramfs-kernel.bin"
-          do
+          for f in "$SYSUPGRADE" "$INITRAMFS"; do
             if [ ! -f "$f" ]; then
               echo "ERROR: Required core image missing: $f"
               exit 1
             fi
           done
 
-          if [ ! -f "bin/targets/econet/en751627/openwrt-econet-en751627-dlink_dsl-g2452ge-squashfs-rootfs.squashfs" ]; then
-            echo "WARNING: rootfs.squashfs was not generated; continuing with sysupgrade and initramfs images."
+          HDR_SRC=""
+          for candidate in \
+            "$WORKSPACE_DIR/files/mtd2_kernel.bin" \
+            "$WORKSPACE_DIR/mtd2_kernel.bin" \
+            "$WORKSPACE_DIR/dump/mtd2_kernel.bin"
+          do
+            if [ -f "$candidate" ]; then
+              HDR_SRC="$candidate"
+              break
+            fi
+          done
+
+          if [ -n "$HDR_SRC" ]; then
+            echo "=== Packaging 2RDH + JAMCRC image from $HDR_SRC ==="
+            rm -rf /tmp/tclinux_pkg && mkdir -p /tmp/tclinux_pkg
+            tar -xf "$SYSUPGRADE" -C /tmp/tclinux_pkg --wildcards "*/kernel"
+            KERN_BIN=$(find /tmp/tclinux_pkg -type f -name "kernel" | head -n 1)
+            if [ -z "$KERN_BIN" ]; then
+              echo "ERROR: Could not extract kernel from $SYSUPGRADE"
+              exit 1
+            fi
+            python3 - "$KERN_BIN" "$HDR_SRC" "$WRAPPED_OUT" << 'PYEOF'
+            import lzma, struct, sys, zlib
+            from pathlib import Path
+
+            raw = Path(sys.argv[1]).read_bytes()
+            hdr = bytearray(Path(sys.argv[2]).read_bytes()[:256])
+            if len(hdr) != 256:
+                raise RuntimeError("Donor header must be at least 256 bytes")
+
+            if len(raw) >= 14 and raw[0] == 0x5D:
+                payload = raw
+            else:
+                filters = [{"id": lzma.FILTER_LZMA1, "dict_size": 0x800000, "lc": 3, "lp": 0, "pb": 2}]
+                payload = lzma.compress(raw, format=lzma.FORMAT_ALONE, filters=filters)
+
+            klen = len(payload)
+            rlen = 0
+            total = 256 + klen + rlen
+            max_size = 0x1900000  # 25 MiB (mtd2)
+            if total > max_size:
+                raise RuntimeError(f"Wrapped size {total} exceeds mtd2 limit {max_size}")
+
+            crc = (zlib.crc32(payload) ^ 0xFFFFFFFF) & 0xFFFFFFFF
+            hdr[0x08:0x0C] = struct.pack(">I", total)
+            hdr[0x0C:0x10] = struct.pack(">I", crc)
+            hdr[0x50:0x54] = struct.pack(">I", klen)
+            hdr[0x54:0x58] = struct.pack(">I", rlen)
+
+            out = bytes(hdr) + payload
+            Path(sys.argv[3]).write_bytes(out)
+            print(f"Wrote {sys.argv[3]} ({len(out)} bytes, klen={klen}, crc={crc:#010x})")
+            PYEOF
+          else
+            echo "No mtd2_kernel.bin header found in repo; skipping 2RDH packaging."
           fi
 
           echo "=== ccache statistics ==="
           ccache -s || true
 
-      # ---- Save ccache and dl/ after build ----------------------------
       - name: Save ccache
         uses: actions/cache/save@v4
         if: always()
         with:
           path: openwrt/.ccache
-          key: ccache-${{ runner.os }}-${{ hashFiles('0001-*.patch', '.github/workflows/build-g2452ge.yml') }}-${{ github.run_id }}
+          key: ccache-${{ runner.os }}-${{ hashFiles('0001-*.patch', '.github/workflows/**') }}-${{ github.run_id }}
 
       - name: Save download cache
         uses: actions/cache/save@v4
@@ -367,7 +415,8 @@ jobs:
             find "$OUT_DIR" -mindepth 1 ! \( \
               -name "openwrt-econet-en751627-dlink_dsl-g2452ge-squashfs-sysupgrade.bin" -o \
               -name "openwrt-econet-en751627-dlink_dsl-g2452ge-initramfs-kernel.bin" -o \
-              -name "openwrt-econet-en751627-dlink_dsl-g2452ge-squashfs-rootfs.squashfs" \
+              -name "openwrt-econet-en751627-dlink_dsl-g2452ge-squashfs-rootfs.squashfs" -o \
+              -name "openwrt-econet-en751627-dlink_dsl-g2452ge-tclinux-2rdh.bin" \
             \) -exec rm -rf {} +
             ls -la "$OUT_DIR"
           fi
@@ -380,6 +429,7 @@ jobs:
             openwrt/bin/targets/econet/en751627/openwrt-econet-en751627-dlink_dsl-g2452ge-squashfs-sysupgrade.bin
             openwrt/bin/targets/econet/en751627/openwrt-econet-en751627-dlink_dsl-g2452ge-initramfs-kernel.bin
             openwrt/bin/targets/econet/en751627/openwrt-econet-en751627-dlink_dsl-g2452ge-squashfs-rootfs.squashfs
+            openwrt/bin/targets/econet/en751627/openwrt-econet-en751627-dlink_dsl-g2452ge-tclinux-2rdh.bin
 
       - name: Validate release tag
         if: github.event_name == 'push' || inputs.create_release
@@ -398,7 +448,8 @@ jobs:
           for f in \
             "openwrt/bin/targets/econet/en751627/openwrt-econet-en751627-dlink_dsl-g2452ge-squashfs-sysupgrade.bin" \
             "openwrt/bin/targets/econet/en751627/openwrt-econet-en751627-dlink_dsl-g2452ge-initramfs-kernel.bin" \
-            "openwrt/bin/targets/econet/en751627/openwrt-econet-en751627-dlink_dsl-g2452ge-squashfs-rootfs.squashfs"
+            "openwrt/bin/targets/econet/en751627/openwrt-econet-en751627-dlink_dsl-g2452ge-squashfs-rootfs.squashfs" \
+            "openwrt/bin/targets/econet/en751627/openwrt-econet-en751627-dlink_dsl-g2452ge-tclinux-2rdh.bin"
           do
             if [ -f "$f" ]; then
               FILES="${FILES}${f}"$'\n'
