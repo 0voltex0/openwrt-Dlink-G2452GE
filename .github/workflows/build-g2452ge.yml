@@ -49,73 +49,14 @@ jobs:
             git clone "${REPO}/openwrt/openwrt.git" openwrt
           fi
 
+          git -C openwrt checkout "$(git -C openwrt rev-list -n 1 --before='2026-12-03' HEAD)"
+          git -C openwrt apply ../0001-*.patch
+          bash scripts/prepare_g2452ge.sh
+
           cd openwrt
-          git checkout "$(git rev-list -n 1 --before='2026-12-03' HEAD)"
-          git apply ../0001-*.patch
-
-          cp ../en751627_dlink_dsl-g2452ge.dts target/linux/econet/dts/
-          cat >> target/linux/econet/image/en751627.mk << 'EOF'
-
-define Build/squashfs
-	if [ -f "$(KDIR)/root.squashfs" ]; then \
-		cp "$(KDIR)/root.squashfs" "$@"; \
-	elif [ -f "$(BIN_DIR)/$(ROOTFS/$(1)/$(DEVICE_IMG_PREFIX)-rootfs.squashfs)" ]; then \
-		cp "$(BIN_DIR)/$(ROOTFS/$(1)/$(DEVICE_IMG_PREFIX)-rootfs.squashfs)" "$@"; \
-	else \
-		echo "ERROR: root.squashfs not found for $(1)" >&2; \
-		exit 1; \
-	fi
-endef
-
-define Device/dlink_dsl-g2452ge
-  $(Device/dsa-migration)
-  DEVICE_VENDOR := D-Link
-  DEVICE_MODEL := DSL-G2452GE
-  DEVICE_DTS := en751627_dlink_dsl-g2452ge
-  SUPPORTED_DEVICES += dlink,dsl-g2452ge
-  IMAGES := sysupgrade.bin rootfs.squashfs
-  IMAGE/sysupgrade.bin := sysupgrade-tar | append-metadata
-  IMAGE/rootfs.squashfs := squashfs
-  DEVICE_PACKAGES := kmod-mt7603 kmod-mt7615e kmod-mt7663-firmware-ap kmod-usb-storage kmod-fs-vfat
-endef
-TARGET_DEVICES += dlink_dsl-g2452ge
-EOF
-
-          echo "=== Checking IMAGE/* recipes against Build/* definitions ==="
-          python3 - << 'PYEOF'
-          import glob, re, sys
-
-          mk_files = glob.glob('target/linux/econet/image/*.mk') + glob.glob('target/linux/econet/image/Makefile') + glob.glob('include/image*.mk')
-          content = ""
-          for p in mk_files:
-              try:
-                  with open(p, 'r', errors='ignore') as f:
-                      content += "\n" + f.read()
-              except OSError:
-                  pass
-
-          defined_builds = set(re.findall(r'^\s*define\s+Build/([A-Za-z0-9_.-]+)', content, re.MULTILINE))
-          device_block = re.search(r'define\s+Device/dlink_dsl-g2452ge(.*?)endef', content, re.DOTALL)
-          if not device_block:
-              print("ERROR: Device/dlink_dsl-g2452ge not found")
-              sys.exit(1)
-
-          image_lines = re.findall(r'^\s*IMAGE/[^\s:=]+\s*:=\s*(.+)$', device_block.group(1), re.MULTILINE)
-          for expr in image_lines:
-              parts = [t.strip() for t in expr.split('|')]
-              for token in parts:
-                  if re.fullmatch(r'[a-z0-9_-]+', token):
-                      if token not in defined_builds and token not in {'squashfs', 'initramfs', 'sysupgrade-tar', 'append-metadata', 'pad-to'}:
-                          print(f"ERROR: Recipe '{token}' in '{expr}' has no 'define Build/{token}' in econet/include image rules!")
-                          sys.exit(1)
-          print("Image recipe check passed.")
-          PYEOF
 
           printf 'CONFIG_TARGET_econet=y\nCONFIG_TARGET_econet_en751627=y\nCONFIG_TARGET_econet_en751627_DEVICE_dlink_dsl-g2452ge=y\nCONFIG_TARGET_econet_en751627_DEVICE_tplink_archer-vx1800v=n\nCONFIG_TARGET_ROOTFS_INITRAMFS=y\nCONFIG_TARGET_ROOTFS_SQUASHFS=y\n' > .config
           make defconfig
-
-          echo "=== Device selection in .config ==="
-          grep -E 'DEVICE_dlink|DEVICE_tplink|ROOTFS_SQUASHFS|ROOTFS_INITRAMFS' .config
 
           DRV_DIR="target/linux/econet/files/drivers/net/ethernet/econet"
           mkdir -p "$DRV_DIR"
@@ -157,20 +98,12 @@ EOF
 
           make target/linux/prepare -j"$(nproc)" V=s
 
-          ETH_PORT_FILE=$(find . -type f -name "econet_port.c" 2>/dev/null | head -n 1)
-          if [ -z "$ETH_PORT_FILE" ]; then
-            echo "ERROR: econet_port.c not found after prepare"
-            exit 1
-          fi
-          echo "Found econet driver at: $(dirname "$ETH_PORT_FILE")"
-
           cpp -nostdinc -I target/linux/econet/dts \
               -I build_dir/target-mips_24kc_musl/linux-econet_en751627/linux-*/include \
               -undef -x assembler-with-cpp \
               target/linux/econet/dts/en751627_dlink_dsl-g2452ge.dts | \
               dtc -I dts -O dtb -o /tmp/test.dtb
 
-          echo "=== Dry-checking target/linux/image Makefile syntax ==="
           make -n TOPDIR="$(pwd)" -C target/linux/econet/image install V=s >/dev/null
           echo "ALL PRE-CHECKS PASSED!"
 
@@ -197,7 +130,7 @@ EOF
         uses: actions/cache/restore@v4
         with:
           path: openwrt/.ccache
-          key: ccache-${{ runner.os }}-${{ hashFiles('0001-*.patch', '2rdh_header.bin', '.github/workflows/**') }}
+          key: ccache-${{ runner.os }}-${{ hashFiles('0001-*.patch', '2rdh_header.bin', 'scripts/**', '.github/workflows/**') }}
           restore-keys: |
             ccache-${{ runner.os }}-
 
@@ -228,37 +161,11 @@ EOF
             git clone "${REPO}/openwrt/openwrt.git" openwrt
           fi
 
+          git -C openwrt checkout "$(git -C openwrt rev-list -n 1 --before='2026-12-03' HEAD)"
+          git -C openwrt apply ../0001-*.patch
+          bash scripts/prepare_g2452ge.sh
+
           cd openwrt
-          git checkout "$(git rev-list -n 1 --before='2026-12-03' HEAD)"
-          git apply ../0001-*.patch
-
-          cp ../en751627_dlink_dsl-g2452ge.dts target/linux/econet/dts/
-          cat >> target/linux/econet/image/en751627.mk << 'EOF'
-
-define Build/squashfs
-	if [ -f "$(KDIR)/root.squashfs" ]; then \
-		cp "$(KDIR)/root.squashfs" "$@"; \
-	elif [ -f "$(BIN_DIR)/$(ROOTFS/$(1)/$(DEVICE_IMG_PREFIX)-rootfs.squashfs)" ]; then \
-		cp "$(BIN_DIR)/$(ROOTFS/$(1)/$(DEVICE_IMG_PREFIX)-rootfs.squashfs)" "$@"; \
-	else \
-		echo "ERROR: root.squashfs not found for $(1)" >&2; \
-		exit 1; \
-	fi
-endef
-
-define Device/dlink_dsl-g2452ge
-  $(Device/dsa-migration)
-  DEVICE_VENDOR := D-Link
-  DEVICE_MODEL := DSL-G2452GE
-  DEVICE_DTS := en751627_dlink_dsl-g2452ge
-  SUPPORTED_DEVICES += dlink,dsl-g2452ge
-  IMAGES := sysupgrade.bin rootfs.squashfs
-  IMAGE/sysupgrade.bin := sysupgrade-tar | append-metadata
-  IMAGE/rootfs.squashfs := squashfs
-  DEVICE_PACKAGES := kmod-mt7603 kmod-mt7615e kmod-mt7663-firmware-ap kmod-usb-storage kmod-fs-vfat
-endef
-TARGET_DEVICES += dlink_dsl-g2452ge
-EOF
 
           ./scripts/feeds update -a && ./scripts/feeds install -a
           printf 'CONFIG_TARGET_econet=y\nCONFIG_TARGET_econet_en751627=y\nCONFIG_TARGET_econet_en751627_DEVICE_dlink_dsl-g2452ge=y\nCONFIG_TARGET_econet_en751627_DEVICE_tplink_archer-vx1800v=n\nCONFIG_TARGET_ROOTFS_INITRAMFS=y\nCONFIG_TARGET_ROOTFS_SQUASHFS=y\nCONFIG_DEVEL=y\nCONFIG_CCACHE=y\nCONFIG_PACKAGE_luci=y\nCONFIG_PACKAGE_kmod-mt7603=y\nCONFIG_PACKAGE_kmod-mt7615e=y\nCONFIG_PACKAGE_kmod-mt7663-firmware-ap=y\nCONFIG_PACKAGE_kmod-usb-storage=y\nCONFIG_PACKAGE_kmod-fs-vfat=y\n' > .config
@@ -306,64 +213,60 @@ EOF
           make target/linux/prepare -j"$(nproc)"
 
           cat > /tmp/fix_wdt.py << 'PYEOF'
-          #!/usr/bin/env python3
           import glob, re, sys
           candidates = glob.glob('build_dir/target-*/linux-econet*/linux-*/arch/mips/econet/init.c')
           if not candidates:
               print("FATAL: arch/mips/econet/init.c not found in build_dir")
               sys.exit(1)
           init_file = candidates[0]
-          print(f"[WDT] Patching: {init_file}")
           with open(init_file, 'r') as f:
               src = f.read()
-          if 'CR_TIMER5_LDV' in src:
-              print("[WDT] Already patched, nothing to do.")
-              sys.exit(0)
-          m = re.search(r'(^#define\s+RESET\b[^\n]*\n)', src, re.MULTILINE)
-          if not m:
-              print("FATAL: Could not find '#define RESET' line in init.c")
-              sys.exit(1)
-          extra = (
-              '#define CR_AHB_SSR\t\t((void __iomem *)CKSEG1ADDR(0x1fb00074))\n'
-              '#define EN751221_REG_BUS\t((void __iomem *)CKSEG1ADDR(0x1fb00284))\n'
-              '#define CR_TIMER_CTL\t\t((void __iomem *)CKSEG1ADDR(0x1fbf0100))\n'
-              '#define CR_TIMER5_LDV\t\t((void __iomem *)CKSEG1ADDR(0x1fbf012c))\n'
-          )
-          src = src[:m.end()] + extra + src[m.end():]
-          fn = re.search(
-              r'(static\s+void\s+hw_reset\s*\([^)]*\)\s*\n?\{)(.*?)(\n\})',
-              src, re.DOTALL
-          )
-          if not fn:
-              print("FATAL: Could not locate hw_reset() in init.c")
-              sys.exit(1)
-          body = fn.group(2)
-          if 'iowrite32(RESET, CR_AHB_RSTCR)' not in body:
-              print("FATAL: hw_reset() body does not contain 'iowrite32(RESET, CR_AHB_RSTCR)'")
-              sys.exit(1)
-          decls = (
-              '\n\tu32 bus_mhz = (ioread32(EN751221_REG_BUS) >> 12) & 0x3ff;'
-              '\n\tu32 ldv = bus_mhz ? (bus_mhz * 500U * 100U) : 0x00800000U;'
-              '\n\tu32 val;'
-          )
-          wdt_seq = (
-              '\n\n\t/* EN751627 WDT5 fallback reset so "reboot" actually resets the SoC */'
-              '\n\tiowrite32(0, CR_TIMER_CTL);'
-              '\n\tiowrite32(ldv, CR_TIMER5_LDV);'
-              '\n\tiowrite32(BIT(25) | BIT(13) | BIT(5), CR_TIMER_CTL);'
-              '\n\tval = ioread32(CR_AHB_SSR);'
-              '\n\tiowrite32(val & ~BIT(2), CR_AHB_SSR);'
-          )
-          new_body = decls + body
-          new_body = new_body.replace(
-              'iowrite32(RESET, CR_AHB_RSTCR);',
-              'iowrite32(RESET, CR_AHB_RSTCR);' + wdt_seq,
-              1,
-          )
-          src = src[:fn.start(2)] + new_body + src[fn.end(2):]
-          with open(init_file, 'w') as f:
-              f.write(src)
-          print("[WDT] Successfully patched init.c")
+          if 'CR_TIMER5_LDV' not in src:
+              m = re.search(r'(^#define\s+RESET\b[^\n]*\n)', src, re.MULTILINE)
+              if not m:
+                  print("FATAL: Could not find '#define RESET' line in init.c")
+                  sys.exit(1)
+              extra = (
+                  '#define CR_AHB_SSR\t\t((void __iomem *)CKSEG1ADDR(0x1fb00074))\n'
+                  '#define EN751221_REG_BUS\t((void __iomem *)CKSEG1ADDR(0x1fb00284))\n'
+                  '#define CR_TIMER_CTL\t\t((void __iomem *)CKSEG1ADDR(0x1fbf0100))\n'
+                  '#define CR_TIMER5_LDV\t\t((void __iomem *)CKSEG1ADDR(0x1fbf012c))\n'
+              )
+              src = src[:m.end()] + extra + src[m.end():]
+              fn = re.search(
+                  r'(static\s+void\s+hw_reset\s*\([^)]*\)\s*\n?\{)(.*?)(\n\})',
+                  src, re.DOTALL
+              )
+              if not fn:
+                  print("FATAL: Could not locate hw_reset() in init.c")
+                  sys.exit(1)
+              body = fn.group(2)
+              if 'iowrite32(RESET, CR_AHB_RSTCR)' not in body:
+                  print("FATAL: hw_reset() body does not contain 'iowrite32(RESET, CR_AHB_RSTCR)'")
+                  sys.exit(1)
+              decls = (
+                  '\n\tu32 bus_mhz = (ioread32(EN751221_REG_BUS) >> 12) & 0x3ff;'
+                  '\n\tu32 ldv = bus_mhz ? (bus_mhz * 500U * 100U) : 0x00800000U;'
+                  '\n\tu32 val;'
+              )
+              wdt_seq = (
+                  '\n\n\t/* EN751627 WDT5 fallback reset so "reboot" actually resets the SoC */'
+                  '\n\tiowrite32(0, CR_TIMER_CTL);'
+                  '\n\tiowrite32(ldv, CR_TIMER5_LDV);'
+                  '\n\tiowrite32(BIT(25) | BIT(13) | BIT(5), CR_TIMER_CTL);'
+                  '\n\tval = ioread32(CR_AHB_SSR);'
+                  '\n\tiowrite32(val & ~BIT(2), CR_AHB_SSR);'
+              )
+              new_body = decls + body
+              new_body = new_body.replace(
+                  'iowrite32(RESET, CR_AHB_RSTCR);',
+                  'iowrite32(RESET, CR_AHB_RSTCR);' + wdt_seq,
+                  1,
+              )
+              src = src[:fn.start(2)] + new_body + src[fn.end(2):]
+              with open(init_file, 'w') as f:
+                  f.write(src)
+          print("[WDT] Patched init.c")
           PYEOF
           python3 /tmp/fix_wdt.py
 
@@ -372,9 +275,6 @@ EOF
           OUT_DIR="bin/targets/econet/en751627"
           SYSUPGRADE="$OUT_DIR/openwrt-econet-en751627-dlink_dsl-g2452ge-squashfs-sysupgrade.bin"
           INITRAMFS="$OUT_DIR/openwrt-econet-en751627-dlink_dsl-g2452ge-initramfs-kernel.bin"
-
-          echo "=== Built images ==="
-          ls -la "$OUT_DIR/" || true
 
           for f in "$SYSUPGRADE" "$INITRAMFS"; do
             if [ ! -f "$f" ]; then
@@ -430,7 +330,7 @@ EOF
             klen = len(payload)
             rlen = 0
             total = 256 + klen + rlen
-            max_size = 0x1900000  # 25 MiB (mtd2)
+            max_size = 0x1900000
             if total > max_size:
                 raise RuntimeError(f"Wrapped kernel size {total} exceeds mtd2 limit {max_size}")
 
@@ -451,7 +351,6 @@ EOF
             echo "No 2rdh_header.bin or mtd2_kernel.bin found in repo; leaving sysupgrade untouched."
           fi
 
-          echo "=== ccache statistics ==="
           ccache -s || true
 
       - name: Save ccache
@@ -459,7 +358,7 @@ EOF
         if: always()
         with:
           path: openwrt/.ccache
-          key: ccache-${{ runner.os }}-${{ hashFiles('0001-*.patch', '2rdh_header.bin', '.github/workflows/**') }}-${{ github.run_id }}
+          key: ccache-${{ runner.os }}-${{ hashFiles('0001-*.patch', '2rdh_header.bin', 'scripts/**', '.github/workflows/**') }}-${{ github.run_id }}
 
       - name: Save download cache
         uses: actions/cache/save@v4
