@@ -298,13 +298,6 @@ jobs:
             fi
           done
 
-          VMLINUX_SRC=$(find build_dir/target-*/linux-econet*/linux-* -maxdepth 1 -type f -name "vmlinux" 2>/dev/null | head -n 1)
-          if [ -n "$VMLINUX_SRC" ]; then
-            python3 -c 'import struct, sys, zlib; from pathlib import Path; src, dst = Path(sys.argv[1]), Path(sys.argv[2]); data = src.read_bytes(); crc = (zlib.crc32(data) ^ 0xFFFFFFFF) & 0xFFFFFFFF; dst.write_bytes(data + struct.pack(">I", crc)); print(f"Wrote {dst} with JAMCRC={crc:#010x}")' "$VMLINUX_SRC" "bin/targets/econet/en751627/vmlinux.bin"
-          else
-            echo "WARNING: vmlinux not found in build_dir; continuing without vmlinux.bin."
-          fi
-
           if [ -f "$WORKSPACE_DIR/2rdh_header.bin" ]; then
             echo "=== Injecting 2RDH + JAMCRC header into sysupgrade kernel ==="
             rm -rf /tmp/sysupg_2rdh && mkdir -p /tmp/sysupg_2rdh/repack
@@ -366,7 +359,7 @@ jobs:
             find "$OUT_DIR" -mindepth 1 ! \( \
               -name "openwrt-econet-en751627-dlink_dsl-g2452ge-squashfs-sysupgrade.bin" -o \
               -name "openwrt-econet-en751627-dlink_dsl-g2452ge-initramfs-kernel.bin" -o \
-              -name "openwrt-econet-en751627-dlink_dsl-g2452ge-squashfs-rootfs.squashfs" -o \
+              -name "openwrt-econet-en751627-dlink_dsl-g2452ge-squashfs-rootfs.squashfs" \
             \) -exec rm -rf {} +
             ls -la "$OUT_DIR"
           fi
@@ -397,7 +390,7 @@ jobs:
           for f in \
             "openwrt/bin/targets/econet/en751627/openwrt-econet-en751627-dlink_dsl-g2452ge-squashfs-sysupgrade.bin" \
             "openwrt/bin/targets/econet/en751627/openwrt-econet-en751627-dlink_dsl-g2452ge-initramfs-kernel.bin" \
-            "openwrt/bin/targets/econet/en751627/openwrt-econet-en751627-dlink_dsl-g2452ge-squashfs-rootfs.squashfs" \
+            "openwrt/bin/targets/econet/en751627/openwrt-econet-en751627-dlink_dsl-g2452ge-squashfs-rootfs.squashfs"
           do
             if [ -f "$f" ]; then
               FILES="${FILES}${f}"$'\n'
