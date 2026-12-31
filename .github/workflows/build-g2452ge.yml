@@ -310,11 +310,21 @@ jobs:
               'kern = Path(sys.argv[1])' \
               'hdr = bytearray(Path(sys.argv[2]).read_bytes()[:256])' \
               'raw = kern.read_bytes()' \
+              'UNC_OFF, UNC_LEN = 5, 8' \
               'if len(raw) >= 14 and raw[0] == 0x5D:' \
-              '    payload = raw' \
+              '    payload = bytearray(raw)' \
+              '    marker = struct.unpack("<Q", bytes(payload[UNC_OFF:UNC_OFF+UNC_LEN]))[0]' \
+              '    if marker == 0xFFFFFFFFFFFFFFFF:' \
+              '        print("WARNING: input already LZMA-compressed with unknown-size marker;", file=sys.stderr)' \
+              '        print("cannot recover real size here - rerun from the RAW kernel instead.", file=sys.stderr)' \
+              '    payload = bytes(payload)' \
               'else:' \
               '    filters = [{"id": lzma.FILTER_LZMA1, "dict_size": 0x800000, "lc": 3, "lp": 0, "pb": 2}]' \
-              '    payload = lzma.compress(raw, format=lzma.FORMAT_ALONE, filters=filters)' \
+              '    payload = bytearray(lzma.compress(raw, format=lzma.FORMAT_ALONE, filters=filters))' \
+              '    marker = struct.unpack("<Q", bytes(payload[UNC_OFF:UNC_OFF+UNC_LEN]))[0]' \
+              '    if marker == 0xFFFFFFFFFFFFFFFF:' \
+              '        struct.pack_into("<Q", payload, UNC_OFF, len(raw))' \
+              '    payload = bytes(payload)' \
               'klen = len(payload)' \
               'rlen = 0' \
               'total = 256 + klen + rlen' \
@@ -324,7 +334,7 @@ jobs:
               'hdr[0x50:0x54] = struct.pack(">I", klen)' \
               'hdr[0x54:0x58] = struct.pack(">I", rlen)' \
               'kern.write_bytes(bytes(hdr) + payload)' \
-              'print(f"Stamped 2RDH kernel: total={total:#x}, klen={klen:#x}, crc={crc:#010x}")' \
+              'print(f"Stamped 2RDH kernel: total={total:#x}, klen={klen:#x} (real uncompressed size={len(raw):#x}), crc={crc:#010x}")' \
               > /tmp/stamp_2rdh.py
             python3 /tmp/stamp_2rdh.py "$KERN_FILE" "$WORKSPACE_DIR/2rdh_header.bin"
             tar -cf /tmp/sysupg_2rdh/repack/sysupgrade.tar -C /tmp/sysupg_2rdh "$PKG_NAME"
